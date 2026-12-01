@@ -16,8 +16,9 @@ does not install kernel drivers.
 ## 1. What you need
 
 - Windows 10/11, or a Linux desktop (rclone available), or macOS.
-- A Muse.ai account that is signed in inside a browser.
-- (Optional) A Google account, only if you want the Drive snapshot.
+- A Muse.ai account that is signed in inside a browser on this computer.
+- (Optional) storage you already own — Google Drive, OneDrive, Dropbox, iCloud
+  and friends — only if you want the streamed snapshot.
 
 ---
 
@@ -29,38 +30,41 @@ Grab `n0t_aMuseD.exe` (the single-file build) and put it somewhere permanent,
 for example `C:\Tools\n0t_aMuseD.exe`. It bundles everything; there is no
 installer and no Python requirement.
 
-### 2.2 Create `cookies.txt` (one time)
+### 2.2 Sign in to muse.ai (one time)
 
-1. Open Edge/Chrome/Firefox and sign in at <https://muse.ai>.
-2. Install any "Get cookies.txt" / "Export cookies" browser extension.
-3. While on muse.ai, export the cookies **in Netscape format**.
-4. Save the file as:
+1. Open any browser (Edge, Chrome, Firefox, Brave, Vivaldi, Opera, Safari)
+   and sign in at <https://muse.ai>.
+2. That's it. The wizard finds that sign-in by itself — only the muse.ai
+   cookies are read, they are decrypted on this computer, and they are saved
+   in a private file only your own account can read.
 
-   ```
-   %USERPROFILE%\.config\muse-cli\cookies.txt
-   ```
+If your browser is open and holds the sign-in locked, the wizard asks before
+closing it for a moment; your tabs come back when you reopen it.
 
-   (Paste that path into the Save dialog's filename box, or create the
-   `.config\muse-cli` folders first.)
+Prefer to check first? `n0t_aMuseD cookies --list` shows which browsers it can
+see. Doing it by hand is still possible — export the cookies for muse.ai in
+Netscape format to `%USERPROFILE%\.config\muse-cli\cookies.txt`
+(`~/.config/muse-cli/cookies.txt` elsewhere) — but you shouldn't need to.
 
-If you already use `muse-cli`, skip this — your existing cookie file is found
-automatically.
+If you already use `muse-cli`, its cookie file is reused automatically.
 
 ### 2.3 Double-click the exe
 
 A console opens and the wizard starts. It will:
 
-1. **Check your Muse session.** If the cookies are missing or expired it
-   prints exact instructions and lets you retry.
+1. **Find your Muse sign-in.** It reads only the muse.ai cookies from a
+   browser on this computer and saves them privately. Missing or expired?
+   It prints exact instructions and lets you retry.
 2. **Ask for one administrator prompt.** This is the only UAC prompt.
    *Why:* Explorer's WebDAV drive mapping is provided by a Windows service
    (`WebClient`) that is disabled by default, and plain-HTTP mounts need two
    registry values raised. The wizard sets those once. Nothing stays elevated.
 3. **Mount the workspace** as `M:` (or any letter you pass on the command
    line, e.g. `n0t_aMuseD.exe wizard Z:`).
-4. **Offer a Google Drive snapshot.** Default answer is **No**. Say yes only
-   if you want to stream a copy to Drive; Google will show a consent screen in
-   your browser.
+4. **Offer a snapshot to storage you own.** The wizard shows a numbered menu
+   (Google Drive, OneDrive, Dropbox, iCloud, WebDAV, SFTP...). Default answer
+   is **not now**. Say yes only if you want a streamed copy; your provider
+   shows its own consent screen in the browser.
 
 Your screen will look roughly like this:
 
@@ -71,6 +75,8 @@ Steps: 1) check your Muse session  2) mount the workspace
        3) optionally stream a snapshot to Google Drive  4) wrap up
 
 [1/4] Muse session (cookies, no password)
+Found your Muse sign-in in Microsoft Edge (12 cookies).
+Saved privately for your own account on this computer.
 Muse authentication OK; workspace is reachable.
 
 [2/4] Mount the workspace to M:
@@ -113,13 +119,11 @@ Building it yourself needs Python only at build time:
 
 The binary itself needs no Python at runtime.
 
-### 3.2 Cookies
+### 3.2 Sign-in
 
-Same as Windows, but the path is:
-
-```
-~/.config/muse-cli/cookies.txt
-```
+Same as Windows: sign in at <https://muse.ai> in any browser on this machine
+and let the wizard read that sign-in, or run `n0t_aMuseD cookies` any time.
+The private jar lives at `~/.config/muse-cli/cookies.txt` (mode 0600).
 
 ### 3.3 Run it
 
@@ -147,16 +151,51 @@ ls ~/muse-workspace
 | See if it's mounted | `n0t_aMuseD status` |
 | Mount again after reboot | `n0t_aMuseD mount` |
 | Disconnect | `n0t_aMuseD umount` |
-| Back up everything to Drive | `n0t_aMuseD backup --dest gdrive:MuseDrive/workspace` |
-| Back up one folder | `n0t_aMuseD backup --dest gdrive:MuseDrive/docs --src docs` |
+| Re-import my browser sign-in | `n0t_aMuseD cookies --list` then `--browser <name>` |
+| See where I can back up to | `n0t_aMuseD destinations` |
+| Back up everything to Drive | `n0t_aMuseD backup --dest gdrive:n0t-aMused/workspace` |
+| Back up one folder | `n0t_aMuseD backup --dest gdrive:n0t-aMused/docs --src docs` |
 | Preview a backup | add `--dry-run` |
+| Check the local API | `n0t_aMuseD api` |
 
 Mounts are not persistent across reboots by design (the daemon must be
 running). Re-running `mount` is idempotent — it tells you if it's already up.
 
 ---
 
-## 5. Backups, done safely
+## 5. Cloud storage and mail
+
+Any rclone destination works; the friendly ones are:
+
+| You have | Use |
+| --- | --- |
+| Gmail | Google Drive (`gdrive:`) |
+| Outlook.com / Microsoft 365 | OneDrive (`onedrive:`) |
+| Dropbox, Box | `dropbox:`, `box:` |
+| iCloud (Apple ID) | `iclouddrive:` (best on macOS) |
+| Proton Mail | Proton Drive (`protondrive:`) |
+| MEGA, pCloud | `mega:`, `pcloud:` |
+| Nextcloud / ownCloud / Fastmail Files / mailbox.org Files | WebDAV (`webdav:`) |
+| A NAS or server you can SSH into | SFTP (`sftp:`) or FTP (`ftp:`) |
+| AWS / Backblaze B2 / Cloudflare R2 / MinIO / Wasabi | S3 (`s3:`) — one dialog |
+
+First time for a provider: `rclone config` (choose the provider, sign in).
+If it already exists but expired: `rclone config reconnect <remote>:`.
+`n0t_aMuseD destinations` prints the same menu with example commands.
+
+**Mail clients.** The mount is a normal filesystem, so Outlook (classic and
+new, via OneDrive for mail *storage*), Thunderbird, Apple Mail, and webmail
+upload dialogs can attach files straight from the mount and save attachments
+to it. Two cautions:
+
+- Keep Outlook `.pst`/`.ost` databases on local disk — Microsoft does not
+  support them on network drives. Attachments and EML/MBOX archives are fine.
+- Exported mailboxes living in the workspace stream out with `backup` like any
+  other files, whole folders preserved.
+
+---
+
+## 6. Backups, done safely
 
 - Backups are **additive** by default: files are copied up, nothing is
   deleted from Drive.
@@ -169,10 +208,20 @@ running). Re-running `mount` is idempotent — it tells you if it's already up.
 
 ---
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 **"Authentication failed" or HTTP 401**
-Your cookies expired. Sign in to muse.ai again and re-export `cookies.txt`.
+Your sign-in expired. Sign in to muse.ai again and run `n0t_aMuseD cookies`
+(or the wizard).
+
+**Wizard says the browser is open and the sign-in is locked**
+Recent Chromium-based browsers hold the cookie store exclusively while
+running. Say yes to close it for a moment (tabs reopen later), or close it
+yourself and re-run.
+
+**"No signed-in Muse cookies found"**
+That browser profile isn't signed in to muse.ai. Try another browser —
+`n0t_aMuseD cookies --list` shows what's available.
 
 **Windows: mount fails / drive letter free but nothing appears**
 Allow the UAC prompt on the next run. If you declined it, run with
@@ -198,14 +247,15 @@ it failed; include that log if you file an issue.
 
 ---
 
-## 7. FAQ
+## 8. FAQ
 
 **Does this upload my files anywhere?**
 The mount doesn't. The optional backup uploads to the rclone destination you
 name (default suggestion: Google Drive).
 
 **Does it need my Muse password?**
-No. It uses the browser session cookies you already have.
+No. It reuses the sign-in your browser already holds, read locally on your
+machine. The password is never asked for, seen, or stored.
 
 **Why WebDAV?**
 Because every OS can speak it natively — no driver to install, no kernel

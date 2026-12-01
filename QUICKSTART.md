@@ -23,34 +23,37 @@ If Windows already uses `M:` or Linux shows an empty mount, see
 
 ## 2. Connect your accounts
 
-`n0t_aMuseD` (or double-click the exe) starts the wizard. It checks the Muse
-session, mounts the workspace, and then *offers* — never starts — a streamed
-snapshot to Google Drive. Confirm the Muse account, Google account, and
-destination folder before you point it at project files. Start with a test
+`n0t_aMuseD` (or double-click the exe) starts the wizard. It finds the
+muse.ai sign-in you already have in a browser on this computer (only the
+muse.ai cookies are read, locally), mounts the workspace, and then *offers* —
+never starts — a streamed snapshot to storage you own. Confirm the account and
+destination folder before pointing it at project files. Start with a test
 folder you own and use a separate local directory for the verification copy.
 
 Every permission the wizard may ask for is explained in the
-[README](README.md#every-permission-explained).
+[README](README.md#every-permission-explained). The privacy accounting is in
+[docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## 3. Follow one file all the way through
 
 1. Put a harmless text file named `n0t-aMuseD-check.txt` in an accessible test
    folder on your Muse VM. Give it a unique line of text.
 2. Open the file through the desktop mount. Check its contents.
-3. Stream it to Drive the way the build does it:
+3. Stream it to storage you own, e.g. Drive (or OneDrive, Dropbox, WebDAV...):
 
    ```cmd
    :: whole workspace (additive, re-runnable)
-   n0t_aMuseD backup --dest gdrive:MuseDrive/workspace
+   n0t_aMuseD backup --dest gdrive:n0t-aMused/workspace
 
    :: or just the test folder
-   n0t_aMuseD backup --dest gdrive:MuseDrive/check --src <test-folder>
+   n0t_aMuseD backup --dest gdrive:n0t-aMused/check --src <test-folder>
 
    :: preview first if you prefer
-   n0t_aMuseD backup --dest gdrive:MuseDrive/workspace --dry-run
+   n0t_aMuseD backup --dest gdrive:n0t-aMused/workspace --dry-run
    ```
 
-   Open the file in [Google Drive](https://drive.google.com/) and check the
+   `n0t_aMuseD destinations` lists the whole menu. Open the file in
+   [Google Drive](https://drive.google.com/) (or your provider) and check the
    account, folder, and contents.
 4. Copy the file from the mount to a local folder outside the mount and outside
    any synced folder. Close the app or disconnect the mount, then open that

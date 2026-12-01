@@ -930,7 +930,7 @@ def cmd_cookies(args):
     if args.list:
         for i, p in enumerate(profiles, 1):
             where = f"  [{p.path}]" if args.verbose else ""
-            print(f"{i}. {p.label} — {'open now' if bc.is_running(p) else 'closed'}{where}")
+            print(f"{i}. {p.label} - {'open now' if bc.is_running(p) else 'closed'}{where}")
         return 0
 
     pick = None
@@ -973,7 +973,7 @@ def cmd_cookies(args):
     if not args.no_verify:
         try:
             MuseWorkspaceClient(Path(dest)).ping()
-            print("Muse accepted the sign-in — you're ready to mount.")
+            print("Muse accepted the sign-in - you're ready to mount.")
         except Exception:
             print("Saved, but Muse did not accept the sign-in just now.")
             print("Open https://muse.ai, sign in again, then re-run: n0t_aMuseD cookies")

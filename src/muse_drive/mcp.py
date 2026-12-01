@@ -139,7 +139,7 @@ class Server:
             return {"jsonrpc": "2.0", "id": msg_id, "result": {
                 "protocolVersion": proto,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "n0t-aMuseD", "version": SERVER_VERSION},
+                "serverInfo": {"name": "n0t_aMuseD", "version": SERVER_VERSION},
                 "instructions": "Workspace tools for the user's own Muse drive. "
                                 "Mutations may come with a note from Krampus.",
             }}

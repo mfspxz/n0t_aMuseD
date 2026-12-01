@@ -78,7 +78,7 @@ def menu_lines() -> list[str]:
     lines = []
     for i, d in enumerate(DESTINATIONS, 1):
         mail = f"  ({d.mail})" if d.mail else ""
-        lines.append(f"  {i:2}. {d.label}{mail} — {d.hint}")
+        lines.append(f"  {i:2}. {d.label}{mail} - {d.hint}")
     return lines
 
 

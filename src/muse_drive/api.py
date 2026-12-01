@@ -141,8 +141,10 @@ class ApiApp:
             data = self.client.read_file(query.get("path", ""))
             return _raw(start_response, 200, "application/octet-stream", data)
         if path == API_PREFIX + "/fs/write" and method == "PUT":
+            target = query.get("path", "")
+            if not target:
+                return _json(start_response, 400, {"error": "path is required"})
             data = _body(environ)
-            target = query["path"]
             append = query.get("append") in ("1", "true") or \
                 environ.get("HTTP_X_MUSE_APPEND") in ("1", "true")
             if append:
@@ -172,6 +174,8 @@ class ApiApp:
                                 {"ok": True, "source": payload["source"],
                                  "destination": payload["destination"]})
         if path == API_PREFIX + "/fs/delete" and method == "DELETE":
+            if not query.get("path"):
+                return _json(start_response, 400, {"error": "path is required"})
             if query.get("confirm") not in ("1", "true"):
                 return _json(start_response, 428, {
                     "error": "delete needs confirm=1",

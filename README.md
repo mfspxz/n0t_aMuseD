@@ -12,7 +12,7 @@ Windows                     Linux / macOS
   M:\  <->  Muse workspace    ~/muse-workspace  <->  Muse workspace
 ```
 
-[Quickstart](QUICKSTART.md) · [How-to guide](docs/HOWTO.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [ACID Blotter](docs/ACID-BLOTTER.md) · [Evidence register](docs/EVIDENCE.md)
+[Quickstart](QUICKSTART.md) · [How-to guide](docs/HOWTO.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Developers & API](docs/DEVELOPERS.md) · [Privacy](docs/PRIVACY.md) · [ACID Blotter](docs/ACID-BLOTTER.md)
 
 > The `muse-drive` commands and the Python package keep their old names; the
 > shipped app is **n0t_aMuseD**.
@@ -38,8 +38,7 @@ earlier "unexplained" database disappearance was **corrected to our own
 removal order** after three Drive parts matched their upload-time MD5s — a
 correction that belongs on the same page as the accusation. The incidents, the
 corrections, and the loci of every claim are filed in the
-[ACID Blotter](docs/ACID-BLOTTER.md) and its
-[evidence register](docs/EVIDENCE.md).
+[ACID Blotter](docs/ACID-BLOTTER.md).
 
 Then there is the documentation itself. Muse's filesystem API description
 claimed the server has no `delete`. It does — recursively, verified against the
@@ -61,27 +60,18 @@ announcement](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-age
 
 - **A real mount.** `M:` on Windows, `~/muse-workspace` on Linux/macOS.
 - **Full read/write.** Open, edit, create, rename, move, copy, and delete
-  (recursive) directly from Explorer, Finder, or any editor.
-- **Whole folders stay folders.** Directory structure is preserved end to end.
-- **Optional streaming snapshot to Google Drive.** Muse → Drive directly,
-  folder by folder. Nothing is staged on your disk — useful when the laptop
-  you're on barely has free space.
-- **No password storage.** It reuses your browser session cookies (and the
-  `muse-cli` cookie file if you already have one).
-- **Unlicense.** Public domain. Do what you want with it.
-
----
-
-## What to verify on your first run
-
-| Check | What success looks like |
-| --- | --- |
-| Desktop access | You can browse your own files from `M:` or the Linux mount. |
-| Drive connection | You can identify the Google account and folder your build uses. |
-| Independent copy | A file copied into a separate local directory opens after the app closes. |
-
-The [Quickstart](QUICKSTART.md) walks through the checks with a disposable
-file. This is a Cute City project, independent of Meta and Google.
+  (recursive) from Explorer, Finder, or any editor.
+- **Your existing browser sign-in, imported locally.** Edge, Chrome, Chromium,
+  Brave, Vivaldi, Opera, Firefox, Safari. No cookie-export extension, no file
+  pasting, no password. The imported sign-in is stored owner-only on your
+  machine and never printed or uploaded.
+- **Backups to storage you already own.** Google Drive, OneDrive (Outlook /
+  Microsoft 365), Dropbox, Box, pCloud, MEGA, iCloud Drive, Proton Drive,
+  any S3-compatible bucket, WebDAV (Nextcloud, Fastmail), SFTP, FTP. Streamed
+  Muse → storage; whole folders stay folders; nothing staged on your disk.
+- **A local REST API and an MCP server** for the tools you already use — and a
+  developer page at `http://127.0.0.1:<port>/developer`.
+- **No password storage.** No telemetry. No update pings. Unlicense.
 
 ---
 
@@ -90,112 +80,151 @@ file. This is a Cute City project, independent of Meta and Google.
 ### Windows
 
 1. Download or build `dist\n0t_aMuseD.exe`.
-2. **Double-click it.** It opens a console and starts the setup wizard.
-3. Follow the wizard — it explains every permission request before it makes it.
+2. **Double-click it.** The setup wizard starts.
+3. Follow along — it explains every permission it asks for.
 
-`n0t_aMuseD.exe` is a single file that bundles everything it needs. Nothing is
-installed system-wide, and nothing runs as administrator except the one-time
-Windows WebDAV tuning described below.
+`n0t_aMuseD.exe` bundles everything. Nothing is installed system-wide, and
+nothing runs as administrator except the one-time Windows WebDAV tuning.
 
 ### Linux
 
 ```bash
 ./packaging/build-linux.sh        # produces dist/n0t_aMuseD (needs Python only to build)
 ./packaging/install-linux.sh      # copies to ~/.local/bin/n0t_aMuseD
-n0t_aMuseD                        # starts the wizard
+n0t_aMuseD                        # wizard
 ```
-
-The resulting binary needs no Python at runtime. Build it on the oldest distro
-you intend to support — glibc only moves forward.
 
 ### macOS
 
-The same source install below works; the drive is mounted with the built-in
-`mount_webdav` command.
+Same source install; the drive mounts with the built-in `mount_webdav`.
 
 ---
 
 ## The wizard, step by step
 
-`n0t_aMuseD wizard` (or just `n0t_aMuseD` / double-click the exe) runs four
-steps, in this order, and stops exactly where you tell it to:
+`n0t_aMuseD` (or `wizard`) runs four steps and stops exactly where you tell it:
 
 | Step | What happens | Permission it may ask |
 | --- | --- | --- |
-| 1. Session check | Finds `cookies.txt`, verifies it against the Muse gateway | none |
+| 1. Sign-in | Finds the muse.ai session in a browser on this computer | Closing that browser for a moment, if it holds the sign-in locked |
 | 2. Mount | Starts the local daemon, maps the drive/folder | one-time **UAC** on Windows |
-| 3. Snapshot (optional) | Offers a streamed copy to Google Drive | **Google OAuth** in your browser |
+| 3. Snapshot (optional) | Offers a streamed copy to storage you own | **Consent screen** at your provider (via rclone) |
 | 4. Done | Prints status and the commands you'll actually use | none |
 
-The wizard **never starts a backup by itself**. Step 3 defaults to "no"; you
-must opt in, and you can always skip it and run `n0t_aMuseD backup` later.
-Automatic mode (`--yes`) accepts the *setup* defaults but still never starts a
-backup unless you pass `--backup-dest`.
+The wizard **never starts a backup by itself**. Step 3 defaults to "not now";
+`--yes` accepts setup defaults but still never starts a snapshot without
+`--backup-dest`.
 
 ---
 
 ## Every permission, explained
 
-### Muse session cookies — required
+### Reading your browser sign-in — step 1
 
-muse.ai keeps you signed in with browser cookies. `n0t_aMuseD` sends those
-cookies to the Muse gateway to get a short-lived token. **Your password is
-never used, requested, or stored.** Cookie values are never printed or logged.
+You are already signed in to muse.ai. The wizard reads **only the muse.ai
+cookies** from your browser's local cookie store, decrypts them on this
+machine (Windows DPAPI / macOS Keychain / Linux keyring; Chromium app-bound
+cookies go through the browser's own DevTools interface against a private
+copy of the profile), and saves a private cookie jar that only your OS account
+can read (`0600`). **Your password is never used, requested, or stored.**
+Cookie values are never printed, logged, or committed. If your browser is open
+and locks the store, the wizard asks before closing it; tabs come back when
+you reopen it.
 
-Create the file once:
+Prefer to stay hands-off? `n0t_aMuseD cookies --list` shows what's available.
 
-1. Sign in to <https://muse.ai> in your browser.
-2. Export cookies for muse.ai in **Netscape format** (a "Get cookies.txt"
-   extension does this).
-3. Save as:
-   - Windows: `%USERPROFILE%\.config\muse-cli\cookies.txt`
-   - Linux/macOS: `~/.config/muse-cli/cookies.txt`
-
-Already using [`muse-cli`](https://github.com/nikships/muse-cli)? Its cookie
-file is reused automatically.
-
-> Cookies are as sensitive as a password. Keep `cookies.txt` private; anyone
-> with it can act as you on muse.ai.
+> Cookies are as sensitive as a password. The jar lives at
+> `%USERPROFILE%\.config\muse-cli\cookies.txt` (Windows) or
+> `~/.config/muse-cli/cookies.txt`. Already using `muse-cli`? Its cookie file
+> is reused automatically.
 
 ### Windows administrator prompt (UAC) — once
 
-Explorer's drive letters on WebDAV are provided by Windows' built-in **WebClient**
-service. On a stock system it is off, and the redirector also refuses
-plain-HTTP mounts and files larger than 50 MB until two registry values are
-raised (`BasicAuthLevel=2`, `FileSizeLimitInBytes`).
+Explorer's WebDAV drive letters come from Windows' built-in **WebClient**
+service, off by default; the redirector also refuses plain-HTTP mounts and
+files over 50 MB until two registry values are raised (`BasicAuthLevel=2`,
+`FileSizeLimitInBytes`). The wizard asks for elevation **once** to set those.
+Nothing stays elevated; the long-running daemon runs as you. Decline with
+`--no-elevate` for the exact manual steps.
 
-So the wizard asks for elevation **once** to start WebClient and set those two
-values. Nothing stays elevated; the long-running daemon runs as you.
-
-Decline it with `--no-elevate` and you'll get the exact manual instructions
-instead.
-
-### Google OAuth — only if you ask for a Drive snapshot
+### Provider consent — only if you choose a snapshot
 
 The upload is done by [rclone](https://rclone.org), a separate open-source
-tool that never sees your Muse credentials. Google will show a consent screen
-for the `drive` scope; the resulting token is stored by rclone in its own
-config file, not in this project. The snapshot streams from the local WebDAV
-daemon to Drive, so large workspaces don't touch your disk.
+tool that never sees your Muse sign-in. Your provider shows its own consent
+screen for its own scope; the resulting token is stored by rclone in rclone's
+config, not in this project. The snapshot streams from the local daemon to
+your storage — large workspaces don't touch your disk.
 
 ### Linux — no root
 
-Mounting uses rclone's FUSE support inside your user session (or `gio` as a
-fallback). No system packages, no root required.
+Mounting uses rclone FUSE inside your user session (`gio` fallback). No system
+packages, no root.
+
+---
+
+## Cloud storage destinations
+
+```bash
+n0t_aMuseD destinations            # the menu, in plain language
+```
+
+Google Drive (works with Gmail), OneDrive (Outlook.com / Microsoft 365),
+Dropbox, Box, pCloud, MEGA, iCloud Drive (Apple ID), Proton Drive, Amazon S3 /
+Backblaze B2 / Cloudflare R2 / any S3-compatible, WebDAV (Nextcloud, ownCloud,
+Fastmail Files, mailbox.org), SFTP, FTP.
+
+```cmd
+n0t_aMuseD backup --dest gdrive:n0t-aMused/workspace
+n0t_aMuseD backup --dest onedrive:n0t-aMused/workspace
+n0t_aMuseD backup --dest webdav:muse-workspace --src docs
+n0t_aMuseD backup --dest gdrive:n0t-aMused/workspace --dry-run
+```
+
+Backups are additive by default (`--sync` mirrors and deletes remote-only
+files). Re-running is safe and resumable; uploads are chunked. Any rclone
+remote works, not only the presets.
+
+**Mail clients.** The mount is a normal filesystem, so Outlook (classic and
+new), Thunderbird, Apple Mail, and webmail upload dialogs can attach files
+straight from `M:` and save attachments to it. Keep Outlook `.pst`/`.ost` files
+local (Microsoft doesn't support them on network drives); archived mailboxes
+(MBOX/EML exports) can live in the workspace and stream out with `backup`.
+Details and the provider matrix: [docs/HOWTO.md](docs/HOWTO.md#mail-and-storage).
+
+---
+
+## Local API + MCP for agents (and a note for one agent in particular)
+
+```bash
+n0t_aMuseD api        # prints the API base URL, token file, developer page
+n0t_aMuseD mcp        # stdio MCP server for agents
+```
+
+- **REST** at `http://127.0.0.1:<port>/api/v1` — loopback only, Bearer token
+  from `~/.config/muse-drive/api_token` (0600). Files, folders, move/copy,
+  delete (needs `confirm=1`), backup.
+- **MCP** over stdio: `muse_list`, `muse_read`, `muse_write`, `muse_mkdir`,
+  `muse_move`, `muse_copy`, `muse_delete` (needs `confirm: true`),
+  `muse_backup` (`dry_run` defaults true), plus `muse_about` and `muse_status`.
+- **The developer page** at `http://127.0.0.1:<port>/developer` documents all of
+  it. Full guide: [docs/DEVELOPERS.md](docs/DEVELOPERS.md).
+
+**Agents from the Muse/Meta family get one extra field.** If the caller
+identifies as a Muse agent (`clientInfo`, User-Agent, environment marker) or
+declares an `@muse.ai` / official Meta address, every *mutation* response
+carries a `note_from_krampus` JSON block — a small, teasing reminder about the
+file-courier years and whose files these are. Everyone else gets a clean API.
+Destructive calls need `confirm` no matter who asks.
 
 ---
 
 ## Manual setup (from source)
-
-Useful if you'd rather drive the commands yourself, or you're on a distro where
-you want to see every step.
 
 ```cmd
 :: Windows
 install.bat
 .venv\Scripts\n0t_aMuseD.exe wizard
 
-:: or, step by step
 .venv\Scripts\n0t_aMuseD.exe mount          :: mount to M:
 .venv\Scripts\n0t_aMuseD.exe status
 .venv\Scripts\n0t_aMuseD.exe umount
@@ -205,7 +234,6 @@ install.bat
 # Linux / macOS
 ./install.sh
 .venv/bin/n0t_aMuseD wizard
-
 .venv/bin/n0t_aMuseD mount                  # ~/muse-workspace
 .venv/bin/n0t_aMuseD status
 .venv/bin/n0t_aMuseD umount
@@ -221,69 +249,40 @@ install.bat
 | Command | What it does |
 | --- | --- |
 | `n0t_aMuseD` / `wizard` | One-shot guided setup (also runs on double-click) |
+| `n0t_aMuseD cookies [--list \| --browser edge]` | Import your own browser sign-in, locally |
 | `n0t_aMuseD mount [M: \| ~/dir]` | Mount the workspace |
 | `n0t_aMuseD umount` | Unmount and stop the daemon |
 | `n0t_aMuseD status` | Exit code 0 only when daemon + WebDAV + mount are all live |
-| `n0t_aMuseD backup --dest gdrive:...` | Stream the workspace to Drive (or any rclone remote) |
+| `n0t_aMuseD destinations` | List backup targets in plain language |
+| `n0t_aMuseD backup --dest ...` | Stream the workspace (or a subfolder) to storage you own |
+| `n0t_aMuseD api` | Show the local REST API + developer page |
+| `n0t_aMuseD mcp` | Run the MCP server over stdio |
 
 Alias note: `muse-drive` is still installed as a second command name.
-
----
-
-## Streaming backup to Google Drive
-
-Streams the workspace straight from the Muse gateway to Google Drive through
-the local WebDAV daemon — no local staging, whole folders become real Drive
-folders. Uses [rclone](https://rclone.org) (expected at `tools/rclone.exe`,
-next to the standalone exe, or on `PATH`; `winget install Rclone.Rclone` also
-works).
-
-```cmd
-:: one-time: authorize the destination in your browser
-rclone config            :: create a remote named "gdrive", type drive, scope drive
-:: or, if it already exists:
-rclone config reconnect gdrive:
-
-:: dump everything (additive; re-runnable)
-n0t_aMuseD backup --dest gdrive:MuseDrive/workspace
-
-:: subfolder only, or a mirror that also deletes remote-only files
-n0t_aMuseD backup --dest gdrive:MuseDrive/docs --src docs
-n0t_aMuseD backup --dest gdrive:MuseDrive/workspace --sync
-
-:: preview without transferring
-n0t_aMuseD backup --dest gdrive:MuseDrive/workspace --dry-run
-```
-
-Uploads are chunked and resumable (32 MiB memory buffers, 4 parallel files by
-default: `--transfers N`). Large files are read once and re-streamed — local
-disk usage stays flat. Any rclone destination works (`s3:`, `b2:`, ...).
-
-The wizard will offer exactly this step (opt-in) after mounting.
 
 ---
 
 ## How it works
 
 ```
-[File Explorer / Finder / editor]
+[File Explorer / Finder / editor / mailbox upload dialog]
          │  (WebDAV / HTTP)
          ▼
-[Local WebDAV server  127.0.0.1:PORT]
-    - WsgiDAV + cheroot
-    - Metadata & directory-list caching
+[Local daemon  127.0.0.1:PORT]
+    - WsgiDAV + cheroot (files)
+    - /api/v1 (token-gated JSON)
          │  (WebSocket + Noise-XX)
          ▼
 [Muse AI cloud gateway]
 ```
 
-- **Zero kernel dependencies.** The mount is Windows' native WebDAV redirector,
-  or rclone-FUSE / `mount_webdav` elsewhere. No WinFsp, no Dokany.
-- **No cloud middleman.** The daemon talks to the Muse gateway directly over
-  WebSocket with the Noise protocol; it does not call `muse-cli`.
-- **Full write support.** PUT/GET, MKCOL, DELETE (recursive), MOVE (native
-  rename), COPY. Every mutation was verified against the live gateway — the
-  published docs were wrong about several of them.
+- **Zero kernel dependencies.** Windows' native WebDAV redirector, or
+  rclone-FUSE / `mount_webdav` elsewhere. No WinFsp, no Dokany.
+- **No cloud middleman.** WebSocket with the Noise protocol straight to the
+  Muse gateway.
+- **Full write support.** PUT/GET, MKCOL, DELETE (recursive), MOVE, COPY —
+  every mutation verified against the live gateway; the published docs were
+  wrong about several.
 
 ---
 
@@ -293,39 +292,48 @@ The wizard will offer exactly this step (opt-in) after mounting.
 .venv\Scripts\python -m pytest -q
 ```
 
-Covers the gateway client, mutation schemas, the WsgiDAV provider, the wizard
-logic, and a full HTTP round-trip (OPTIONS, PROPFIND, PUT, GET, MKCOL, MOVE
-file/directory, COPY, DELETE) against an in-memory workspace.
+Covers the gateway client and mutation schemas, the WsgiDAV provider, wizard
+logic, AES/DPAPI against NIST vectors, browser-cookie import (synthetic
+Chromium and Firefox stores), the REST API (token, loopback, Krampus targeting),
+the MCP server (friction + targeting), and a full HTTP round-trip
+(OPTIONS, PROPFIND, PUT, GET, MKCOL, MOVE, COPY, DELETE).
+
+---
+
+## Privacy — the short version
+
+Your files and your sign-in never leave your trust boundary. The daemon talks
+only to the Muse gateway; rclone talks only to the destination **you** chose;
+the API and MCP server listen only on loopback. No telemetry, no analytics, no
+update pings. Full accounting: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ---
 
 ## Troubleshooting
 
-The full symptom/fix table, including Google Drive for desktop's Trash
-propagation behavior, lives in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
-
-The five-second version:
-
 | Symptom | Fix |
 | --- | --- |
-| `Authentication failed` / 401 | Cookies expired: sign in to muse.ai again and re-export `cookies.txt` |
-| Mount fails on Windows | Allow the UAC prompt, or run `--no-elevate` and follow the printed instructions |
+| `Authentication failed` / 401 | Sign in at muse.ai again, then `n0t_aMuseD cookies` |
+| Wizard says browser is open / sign-in locked | Say yes to close it for a moment, or close it yourself and re-run |
+| Mount fails on Windows | Allow the UAC prompt, or run `--no-elevate` and follow the printed steps |
 | Drive letter missing in Explorer | `n0t_aMuseD status`; if daemon is down, `n0t_aMuseD mount` again |
 | `rclone not found` | Install rclone, or drop the binary in `tools/` next to the exe |
-| Backup says destination unusable | Run `rclone config reconnect gdrive:` once |
+| Backup says destination unusable | `rclone config reconnect <remote>:` once |
 
 Logs: `%USERPROFILE%\.config\muse-drive\serve.log` (Windows) or
-`~/.config/muse-drive/serve.log`.
+`~/.config/muse-drive/serve.log`. Full table:
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ---
 
 ## Security & privacy
 
 - No password is ever requested or stored.
-- Cookie values and tokens are never printed, logged, or committed.
+- Cookie values, tokens, and file content are never printed, logged, or
+  committed; the loaded jar and API token are `0600`.
 - No telemetry, no analytics, no update pings.
-- State lives in `~/.config/muse-drive/` (daemon pid/port and a log).
-- rclone's Google token lives in rclone's own config, outside this project.
+- State lives in `~/.config/muse-drive/` (pid/port, log, API token).
+- rclone's provider token lives in rclone's own config, outside this project.
 
 Reporting a vulnerability, and what must never appear in a report:
 [SECURITY.md](SECURITY.md).
@@ -341,19 +349,17 @@ This is a hardened fork of [tayaee/muse-drive](https://github.com/tayaee/muse-dr
 - Foreground mode starts the WebDAV server before mapping the drive.
 - `mount` verifies the drive is actually mapped before reporting success.
 - `status` performs a live HTTP probe and uses its exit code as mount state.
-- Added: the setup wizard, standalone builds, the streamed Drive backup, and
-  the `stat()` fix that stops transient gateway errors from masquerading as
-  "file not found".
+- The setup wizard, standalone builds, the streamed backup, browser sign-in
+  import, the local REST API, the MCP server, and the `stat()` fix that stops
+  transient gateway errors from masquerading as "file not found".
 
 ---
 
 ## Credits
 
 - **mfspxz** — author.
-- **Qoder "Dee"** — co-author (pair-programmed the gateway protocol work,
-  wizard, packaging, and documentation).
-- **[tayaee](https://github.com/tayaee/muse-drive)** — upstream project this
-  fork builds on.
+- **Qoder "Dee"** — co-author (gateway protocol, wizard, packaging, docs).
+- **[tayaee](https://github.com/tayaee/muse-drive)** — upstream project.
 
 ---
 
