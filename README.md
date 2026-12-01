@@ -73,8 +73,8 @@ announcement](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-age
   pasting, no password.
 - **Twelve backup destinations you already own.** Google Drive, OneDrive,
   Dropbox, Box, pCloud, MEGA, iCloud Drive, Proton Drive, any S3-compatible
-  bucket, WebDAV, SFTP, FTP. Streamed straight from the mount; nothing staged
-  on your disk.
+  bucket, WebDAV, SFTP, FTP. Streamed straight from the gateway into rclone's
+  uploader; nothing staged on your disk.
 - **A local REST API and an MCP server.** `http://127.0.0.1:<port>/api/v1` and
   stdio MCP tools for the agents you already use. Mutations need `confirm`;
   Muse/Meta-identified callers get the Krampus note.

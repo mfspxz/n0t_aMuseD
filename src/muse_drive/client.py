@@ -165,6 +165,10 @@ class MuseWorkspaceClient:
 
         res = self.call_with_retry("fs.list", {"path": norm_path})
         entries = res.get("entries", [])
+        # TTL cache, never evicted proactively (mutations pop the affected
+        # parent). A full backup walk of a large workspace therefore pins every
+        # listing in memory until the process exits — fine for the CLI, worth
+        # revisiting for the long-lived daemon.
         self._cache_dir[norm_path] = (now, entries)
 
         # Pre-populate stat cache for child entries to eliminate subsequent round-trips
