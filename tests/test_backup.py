@@ -1,4 +1,10 @@
-"""Backup engine tests: fake workspace over fake rclone processes."""
+"""Backup engine tests: fake workspace over fake rclone processes.
+
+No network, no rclone binary, no Drive: FakeClient serves listings from a
+dict and FakePopen swallows what would have been piped into `rclone rcat`.
+The src-subfolder test is a regression guard — that path used to upload
+`backup/b.bin` to the destination root instead of `b.bin`.
+"""
 import io
 import json
 import types

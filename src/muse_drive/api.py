@@ -252,6 +252,8 @@ class ApiApp:
     def _backup(self, dest: str, src: str, sync: bool, dry_run: bool) -> dict:
         if not dest or ":" not in dest:
             return {"ok": False, "error": "dest must look like gdrive:folder"}
+        # Imported here, not at module top: cli pulls in the whole wizard and
+        # the REST server shouldn't pay that import cost (or risk a cycle).
         from .backup import run_backup
         from .cli import _find_rclone
 
