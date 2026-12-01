@@ -1,6 +1,7 @@
 """Command Line Interface for muse-drive."""
 import argparse
 import http.client
+import json
 import os
 import platform
 import re
@@ -826,6 +827,51 @@ def _find_rclone() -> str | None:
     return None
 
 
+def _bench_log_path() -> Path:
+    return Path.home() / ".config" / "muse-drive" / "backup-bench.jsonl"
+
+
+def _record_bench(summary: dict, rclone: str) -> Path:
+    """Append one JSON line per backup run. Benchmarks are only honest if every
+    run is kept — including the ones that failed half way."""
+    rec = {
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "dest": summary.get("dest"),
+        "src": summary.get("src"),
+        "dry_run": summary.get("dry_run"),
+        "sync": summary.get("sync"),
+        "files": summary.get("files"),
+        "dirs": summary.get("dirs"),
+        "skipped": summary.get("skipped"),
+        "uploaded": summary.get("uploaded"),
+        "bytes": summary.get("bytes"),
+        "uploaded_bytes": summary.get("uploaded_bytes"),
+        "failed_count": summary.get("failed_count"),
+        "failed": summary.get("failed") or [],
+        "timings": summary.get("timings") or {},
+        "rclone": rclone,
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+    }
+    path = _bench_log_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return path
+
+
+def _print_benchmark(summary: dict, log_path: Path) -> None:
+    t = summary.get("timings") or {}
+    if t:
+        mib = (summary.get("uploaded_bytes") or 0) / 1048576
+        rate = mib / t["upload_s"] if t.get("upload_s") else 0.0
+        print(f"Benchmark: walk {t.get('walk_s', 0):.0f}s, "
+              f"dest {t.get('dest_list_s', 0):.0f}s, "
+              f"upload {t.get('upload_s', 0):.0f}s ({rate:.1f} MiB/s), "
+              f"total {t.get('total_s', 0):.0f}s")
+    print(f"Run log: {log_path}")
+
+
 def cmd_backup(args):
     """Copy workspace content into Google Drive (or any rclone destination).
 
@@ -892,10 +938,14 @@ def cmd_backup(args):
             dry_run=args.dry_run, transfers=args.transfers, progress=progress,
         )
     except Exception as e:
+        # A crashed run is still a datapoint: record it before giving up.
+        _record_bench({"dest": dest, "src": src_rel, "dry_run": args.dry_run,
+                       "ok": False, "error": str(e)}, rclone)
         print(f"Backup failed: {e}", file=sys.stderr)
         _print_connection_error_guide(e)
         return 1
     if "error" in summary and not summary.get("files"):
+        _record_bench(summary, rclone)
         print("Backup failed: " + str(summary["error"]), file=sys.stderr)
         for line in summary.get("detail") or []:
             print("  " + line, file=sys.stderr)
@@ -915,6 +965,7 @@ def cmd_backup(args):
     if summary["sync"]:
         line += f", deleted {summary['deleted']} extra file(s)"
     print(line)
+    _print_benchmark(summary, _record_bench(summary, rclone))
     if summary["dry_run"]:
         print("Dry run: nothing was changed.")
     elif not summary["failed_count"]:

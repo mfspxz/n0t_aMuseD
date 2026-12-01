@@ -119,6 +119,13 @@ class BackupTest(unittest.TestCase):
         self.assertTrue(summary["ok"])
         self.assertEqual(summary["uploaded"], 2)
         self.assertEqual(summary["skipped"], 1)
+        # Benchmark fields must survive every run: bytes actually sent, dir
+        # count, and the per-phase timing breakdown used by the bench log.
+        self.assertEqual(summary["uploaded_bytes"], 3 + 4)
+        self.assertEqual(summary["dirs"], 2)
+        for key in ("probe_s", "walk_s", "dest_list_s", "upload_s",
+                    "finish_s", "total_s"):
+            self.assertIn(key, summary["timings"])
         targets = sorted(p.cmd[2] for p in self.procs)
         self.assertEqual(targets, ["gdrive:backup/a.txt", "gdrive:backup/sub/b.bin"])
         by_target = {p.cmd[2]: p.uploads[0] for p in self.procs}

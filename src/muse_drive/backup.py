@@ -22,6 +22,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .client import MuseWorkspaceClient
@@ -151,13 +152,17 @@ def run_backup(client: MuseWorkspaceClient, rclone: str, dest: str, *,
         popen = popen or default_popen
         run = run or default_run
 
+    t_start = time.perf_counter()
     ok, detail = probe_remote(rclone, dest, run=run)
     if not ok:
         return {"ok": False, "error": "destination is not usable", "detail": detail}
+    t_probe = time.perf_counter()
 
     src_rel = (src or "").strip().strip("/")
     files, dirs = walk_workspace(client, src_rel)
+    t_walk = time.perf_counter()
     present = _list_destination(rclone, dest, run)
+    t_dest = time.perf_counter()
 
     todo = [(rel, size) for rel, size in files if present.get(rel) != size]
     have = {rel for rel, _ in files}
@@ -174,14 +179,17 @@ def run_backup(client: MuseWorkspaceClient, rclone: str, dest: str, *,
     base = dest.rstrip("/")
     failures: list[dict] = []
     done = 0
+    uploaded_bytes = 0
     lock = threading.Lock()
 
     def work(item):
-        nonlocal done
+        nonlocal done, uploaded_bytes
         rel, size = item
         read_rel = f"{src_rel}/{rel}" if src_rel else rel
         try:
             _upload_file(client, popen, rclone, read_rel, size, f"{base}/{rel}")
+            with lock:
+                uploaded_bytes += size
         except Exception as exc:
             # One bad file must not abort the run; failures are reported in the
             # summary and the next additive run retries them for free.
@@ -197,6 +205,7 @@ def run_backup(client: MuseWorkspaceClient, rclone: str, dest: str, *,
         workers = max(1, min(transfers, len(todo)))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             list(pool.map(work, todo))
+    t_upload = time.perf_counter()
 
     if not dry_run:
         for d in empty_dirs:
@@ -215,6 +224,7 @@ def run_backup(client: MuseWorkspaceClient, rclone: str, dest: str, *,
                     os.unlink(listing)
                 except OSError:
                     pass
+    t_end = time.perf_counter()
 
     return {
         "ok": not failures,
@@ -223,11 +233,23 @@ def run_backup(client: MuseWorkspaceClient, rclone: str, dest: str, *,
         "dry_run": dry_run,
         "sync": sync,
         "files": len(files),
+        "dirs": len(dirs),
         "uploaded": 0 if dry_run else len(todo) - len(failures),
+        "uploaded_bytes": 0 if dry_run else uploaded_bytes,
         "skipped": len(files) - len(todo),
         "bytes": sum(size for _, size in todo),
         "empty_dirs": len(empty_dirs),
         "deleted": len(extras) if sync else 0,
         "failed_count": len(failures),
         "failed": failures[:50],
+        # Phase timings for the benchmark log; wall-clock is what matters,
+        # upload_s includes both gateway reads and rclone's upload time.
+        "timings": {
+            "probe_s": round(t_probe - t_start, 3),
+            "walk_s": round(t_walk - t_probe, 3),
+            "dest_list_s": round(t_dest - t_walk, 3),
+            "upload_s": round(t_upload - t_dest, 3),
+            "finish_s": round(t_end - t_upload, 3),
+            "total_s": round(t_end - t_start, 3),
+        },
     }

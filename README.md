@@ -21,7 +21,7 @@ Windows                     Linux / macOS
   M:\  <->  Muse workspace    ~/muse-workspace  <->  Muse workspace
 ```
 
-[Quickstart](QUICKSTART.md) · [How-to guide](docs/HOWTO.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Developers & API](docs/DEVELOPERS.md) · [Privacy](docs/PRIVACY.md) · [ACID Blotter](docs/ACID-BLOTTER.md) · [Releases](https://github.com/mfspxz/n0t_aMuseD/releases)
+[Quickstart](QUICKSTART.md) · [How-to guide](docs/HOWTO.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Developers & API](docs/DEVELOPERS.md) · [Benchmarks](docs/BENCHMARKS.md) · [Privacy](docs/PRIVACY.md) · [ACID Blotter](docs/ACID-BLOTTER.md) · [Releases](https://github.com/mfspxz/n0t_aMuseD/releases)
 
 > The `muse-drive` commands and the Python package keep their old names; the
 > shipped app is **n0t_aMuseD**. Current release: **v1.0.0**.
