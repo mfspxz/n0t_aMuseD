@@ -22,8 +22,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/tayaee/muse-drive"
-Repository = "https://github.com/tayaee/muse-drive.git"
+Homepage = "https://github.com/mfspxz/n0t_aMuseD"
+Repository = "https://github.com/mfspxz/n0t_aMuseD.git"
 
 [project.optional-dependencies]
 build = ["pyinstaller>=6.10"]
