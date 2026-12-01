@@ -30,6 +30,8 @@ env/
 
 cookies.txt
 *.pem
+.env
+.env.*
 
 # project tooling (rclone binary)
 tools/

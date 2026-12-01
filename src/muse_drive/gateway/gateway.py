@@ -59,6 +59,11 @@ class GatewayError(RuntimeError):
 
 
 def _hatch_headers(cookies, access_token=None):
+    if not isinstance(cookies, str) or not cookies.isascii():
+        raise AuthError(
+            "cookie jar contains non-ASCII bytes (corrupt import); "
+            "re-run 'n0t_aMuseD cookies' to rebuild it"
+        )
     h = {
         "User-Agent": UA,
         "Referer": "https://muse.ai/",
@@ -97,7 +102,7 @@ def fetch_hatch_token(cookies, access_token, vm_id):
 
 def load_cookies(path):
     """Accept a curl-style 'a=b; c=d' file or {"cookies": {...}} JSON."""
-    raw = open(path).read().strip()
+    raw = open(path, encoding="utf-8-sig").read().strip()
     if raw.startswith("{"):
         try:
             d = json.loads(raw)

@@ -1,3 +1,4 @@
+import pytest
 import unittest
 from unittest.mock import MagicMock
 from pathlib import Path
@@ -37,3 +38,9 @@ class TestWorkspaceClient(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_headers_reject_non_ascii_cookies():
+    from muse_drive.gateway.gateway import AuthError, _hatch_headers
+    with pytest.raises(AuthError):
+        _hatch_headers("hatch_sess=\ufffd\ufffd")

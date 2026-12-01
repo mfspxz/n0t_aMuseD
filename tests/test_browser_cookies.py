@@ -111,3 +111,40 @@ def test_import_result_writes_default_0600(tmp_path, monkeypatch):
     assert res.cookie_count == 1 and res.jar_path == str(dest)
     text = dest.read_text(encoding="utf-8")
     assert "S\t" in text or text.rstrip().endswith("\tS")
+
+
+def test_running_process_match_is_exact(monkeypatch):
+    # Edge's WebView2 helpers must not count as the Edge browser (they hold no
+    # cookie lock, but a substring match made the importer try to close them).
+    fake = ("Image Name                     PID Session Name        Session#    Mem Usage\n"
+            "========================= ======== ================ =========== ============\n"
+            "msedgewebview2.exe            7264 Console                    1     46,820 K\n"
+            "msedge.exe                    9999 Console                    1     99,999 K\n")
+    class R:
+        stdout = fake
+    monkeypatch.setattr(bc.subprocess, "run", lambda *a, **k: R())
+    monkeypatch.setattr(bc, "IS_WINDOWS", True)
+    assert bc._running_processes(["msedge.exe", "msedge"]) is True
+    fake2 = fake.replace("msedge.exe                    9999", "notepad.exe                   9999")
+    R.stdout = fake2
+    assert bc._running_processes(["msedge.exe", "msedge"]) is False
+
+
+def test_windows_v10_strips_host_hash_prefix():
+    # Windows Chromium prefixes plaintext with SHA256(host_key); the importer
+    # must strip it or every value becomes mojibake.
+    import hashlib
+    key, nonce, host = b"k" * 32, b"n" * 12, ".muse.ai"
+    plain = hashlib.sha256(host.encode()).digest() + b"hello-world"
+    blob = b"v10" + nonce + _aes.gcm_encrypt(key, nonce, plain)
+    assert _aes.chromium_decrypt(blob, key, host) == "hello-world"
+    with pytest.raises(UnicodeDecodeError):
+        _aes.chromium_decrypt(blob, key, ".other.example")
+
+
+def test_mojibake_value_raises_not_replaces():
+    key, nonce = b"k" * 32, b"n" * 12
+    plain = bytes(range(256))  # undecodable
+    blob = b"v10" + nonce + _aes.gcm_encrypt(key, nonce, plain)
+    with pytest.raises(UnicodeDecodeError):
+        _aes.chromium_decrypt(blob, key, ".muse.ai")

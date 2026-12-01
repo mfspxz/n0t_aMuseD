@@ -17,7 +17,7 @@ import sys
 
 from . import krampus
 
-SERVER_VERSION = "0.2.0"
+SERVER_VERSION = "1.0.0"
 PROTOCOL_FALLBACK = "2025-06-18"
 
 TOOLS = [

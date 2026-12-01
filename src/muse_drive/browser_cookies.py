@@ -118,14 +118,19 @@ def _chromium_roots() -> dict[str, str]:
 
 
 def _running_processes(names: list[str]) -> bool:
+    wanted = {n.lower() for n in names}
     try:
         if IS_WINDOWS:
             out = subprocess.run(["tasklist"], capture_output=True, text=True,
-                                 timeout=10).stdout.lower()
-            return any(n.lower() in out for n in names)
+                                 timeout=10).stdout
+            for line in out.splitlines():
+                parts = line.split()
+                if parts and parts[0].strip('"').lower() in wanted:
+                    return True
+            return False
         out = subprocess.run(["ps", "-A", "-o", "comm="], capture_output=True,
                              text=True, timeout=10).stdout.lower()
-        return any(n.lower() in out.split() for n in names)
+        return bool(wanted & set(out.split()))
     except Exception:
         return False
 
@@ -315,13 +320,13 @@ def extract_chromium(profile: Profile) -> tuple[list[dict], list[str]]:
         if not enc or key is None:
             continue
         try:
-            cookies.append(_cookie(host, name, _aes.chromium_decrypt(enc, key),
+            cookies.append(_cookie(host, name, _aes.chromium_decrypt(enc, key, host),
                                    path, exp, secure, httponly))
         except _aes.InvalidTag:
-            if enc.startswith(b"v20"):
-                v20.append(name)
+            v20.append(name)
         except (ValueError, UnicodeDecodeError):
-            continue
+            # Undecodable offline (wrong layout or app-bound); CDP can do it.
+            v20.append(name)
     return cookies, v20
 
 
@@ -488,7 +493,11 @@ def extract_chromium_via_cdp(profile: Profile) -> list[dict]:
 # --- jar writing -------------------------------------------------------------
 
 def write_netscape_jar(cookies: list[dict], dest: str) -> str:
-    """Write a Netscape cookies.txt with owner-only permissions."""
+    """Write a Netscape cookies.txt with owner-only permissions.
+
+    Written to a sibling temp file and atomically renamed, so a failed or
+    corrupt import can never clobber a working jar.
+    """
     lines = ["# Netscape HTTP Cookie File",
              "# Imported by n0t_aMuseD from your own browser, on this machine."]
     for c in cookies:
@@ -499,11 +508,12 @@ def write_netscape_jar(cookies: list[dict], dest: str) -> str:
                                 "TRUE" if c.get("secure") else "FALSE",
                                 str(expires), c["name"], c["value"]]))
     os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
-    if os.path.exists(dest):
-        os.chmod(dest, 0o600)
-    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    dest = str(dest)
+    tmp = dest + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
+    os.replace(tmp, dest)
     try:
         os.chmod(dest, 0o600)
     except OSError:

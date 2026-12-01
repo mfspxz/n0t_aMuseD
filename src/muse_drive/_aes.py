@@ -7,6 +7,7 @@ runtime.  Tests pin NIST/SP800-38A/FIPS-197 vectors in tests/test_aes.py.
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import hmac
 import struct
 import sys
@@ -305,12 +306,14 @@ def chromium_key_posix(password: bytes, iterations: int) -> bytes:
     return hashlib.pbkdf2_hmac("sha1", password, b"saltysalt", iterations, 16)
 
 
-def chromium_decrypt(blob: bytes, key: bytes) -> str:
+def chromium_decrypt(blob: bytes, key: bytes, host: str | None = None) -> str:
     """Decrypt one Chromium v10/v11 cookie value.
 
     Windows uses AES-256-GCM with a 12-byte nonce; macOS/Linux use AES-128-CBC
-    with a 16-space IV.  v20 (app-bound) blobs cannot be decrypted offline and
-    raise a specific error; the caller should fall back to CDP.
+    with a 16-space IV.  On Windows the plaintext starts with
+    SHA256(host_key); pass ``host`` so matching prefixes are stripped.
+    v20 (app-bound) blobs cannot be decrypted offline and raise a specific
+    error; the caller should fall back to CDP.
     """
     if blob.startswith(b"v20"):
         raise InvalidTag("app-bound cookie (v20): use the CDP path")
@@ -318,5 +321,8 @@ def chromium_decrypt(blob: bytes, key: bytes) -> str:
         raise ValueError("not a Chromium encrypted value")
     body = blob[3:]
     if len(key) == 32:  # Windows GCM
-        return gcm_decrypt(key, body[:12], body[12:]).decode("utf-8", "replace")
-    return cbc_decrypt(key, b" " * 16, body).decode("utf-8", "replace")
+        raw = gcm_decrypt(key, body[:12], body[12:])
+        if host is not None and raw[:32] == hashlib.sha256(host.encode()).digest():
+            raw = raw[32:]
+        return raw.decode("utf-8")
+    return cbc_decrypt(key, b" " * 16, body).decode("utf-8")

@@ -1,6 +1,15 @@
+![n0t_aMuseD — your Muse files, on your computer](docs/assets/banner.jpg)
+
 # n0t_aMuseD
 
 **Your Muse files, on your computer.**
+
+![License: Unlicense](https://img.shields.io/badge/license-Unlicense-black)
+![Tests: 77 passing](https://img.shields.io/badge/tests-77_passing-success)
+![Platforms: Windows, Linux, macOS](https://img.shields.io/badge/platforms-Windows_%7C_Linux_%7C_macOS-blue)
+![No telemetry](https://img.shields.io/badge/telemetry-none-brightgreen)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-yellow)
+![REST + MCP API](https://img.shields.io/badge/API-REST_%2B_MCP-purple)
 
 n0t_aMuseD mounts your Muse AI workspace as a real drive or folder on Windows,
 Linux, and macOS — no kernel drivers, no WinFsp/Dokany, no Cloudflare in the
@@ -12,10 +21,10 @@ Windows                     Linux / macOS
   M:\  <->  Muse workspace    ~/muse-workspace  <->  Muse workspace
 ```
 
-[Quickstart](QUICKSTART.md) · [How-to guide](docs/HOWTO.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Developers & API](docs/DEVELOPERS.md) · [Privacy](docs/PRIVACY.md) · [ACID Blotter](docs/ACID-BLOTTER.md)
+[Quickstart](QUICKSTART.md) · [How-to guide](docs/HOWTO.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Developers & API](docs/DEVELOPERS.md) · [Privacy](docs/PRIVACY.md) · [ACID Blotter](docs/ACID-BLOTTER.md) · [Releases](https://github.com/mfspxz/n0t_aMuseD/releases)
 
 > The `muse-drive` commands and the Python package keep their old names; the
-> shipped app is **n0t_aMuseD**.
+> shipped app is **n0t_aMuseD**. Current release: **v1.0.0**.
 
 ---
 
@@ -56,19 +65,33 @@ announcement](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-age
 
 ---
 
+## What's new in V1
+
+- **Sign in from your own browser.** Edge, Chrome, Chromium, Brave, Vivaldi,
+  Opera, Firefox, Safari — read locally, decrypted on this machine (DPAPI /
+  Keychain / keyring), saved owner-only. No cookie-export extension, no file
+  pasting, no password.
+- **Twelve backup destinations you already own.** Google Drive, OneDrive,
+  Dropbox, Box, pCloud, MEGA, iCloud Drive, Proton Drive, any S3-compatible
+  bucket, WebDAV, SFTP, FTP. Streamed straight from the mount; nothing staged
+  on your disk.
+- **A local REST API and an MCP server.** `http://127.0.0.1:<port>/api/v1` and
+  stdio MCP tools for the agents you already use. Mutations need `confirm`;
+  Muse/Meta-identified callers get the Krampus note.
+- **The receipts.** The [ACID Blotter](docs/ACID-BLOTTER.md) files every claim,
+  correction, and contradiction — including the live system prompt audit.
+- **One wizard, no Python needed.** `n0t_aMuseD.exe` bundles everything. Four
+  steps, every permission explained, and it never starts a backup by itself.
+
+---
+
 ## What you get
 
 - **A real mount.** `M:` on Windows, `~/muse-workspace` on Linux/macOS.
 - **Full read/write.** Open, edit, create, rename, move, copy, and delete
   (recursive) from Explorer, Finder, or any editor.
-- **Your existing browser sign-in, imported locally.** Edge, Chrome, Chromium,
-  Brave, Vivaldi, Opera, Firefox, Safari. No cookie-export extension, no file
-  pasting, no password. The imported sign-in is stored owner-only on your
-  machine and never printed or uploaded.
-- **Backups to storage you already own.** Google Drive, OneDrive (Outlook /
-  Microsoft 365), Dropbox, Box, pCloud, MEGA, iCloud Drive, Proton Drive,
-  any S3-compatible bucket, WebDAV (Nextcloud, Fastmail), SFTP, FTP. Streamed
-  Muse → storage; whole folders stay folders; nothing staged on your disk.
+- **Your existing browser sign-in, imported locally.**
+- **Backups to storage you already own.** Whole folders stay folders.
 - **A local REST API and an MCP server** for the tools you already use — and a
   developer page at `http://127.0.0.1:<port>/developer`.
 - **No password storage.** No telemetry. No update pings. Unlicense.
@@ -79,7 +102,9 @@ announcement](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-age
 
 ### Windows
 
-1. Download or build `dist\n0t_aMuseD.exe`.
+1. Download `n0t_aMuseD.exe` from the
+   [latest release](https://github.com/mfspxz/n0t_aMuseD/releases/latest)
+   (or build `dist\n0t_aMuseD.exe` yourself).
 2. **Double-click it.** The setup wizard starts.
 3. Follow along — it explains every permission it asks for.
 
@@ -292,11 +317,11 @@ Alias note: `muse-drive` is still installed as a second command name.
 .venv\Scripts\python -m pytest -q
 ```
 
-Covers the gateway client and mutation schemas, the WsgiDAV provider, wizard
-logic, AES/DPAPI against NIST vectors, browser-cookie import (synthetic
-Chromium and Firefox stores), the REST API (token, loopback, Krampus targeting),
-the MCP server (friction + targeting), and a full HTTP round-trip
-(OPTIONS, PROPFIND, PUT, GET, MKCOL, MOVE, COPY, DELETE).
+77 tests, covering the gateway client and mutation schemas, the WsgiDAV
+provider, wizard logic, AES/DPAPI against NIST vectors, browser-cookie import
+(synthetic Chromium and Firefox stores), the REST API (token, loopback,
+Krampus targeting), the MCP server (friction + targeting), and a full HTTP
+round-trip (OPTIONS, PROPFIND, PUT, GET, MKCOL, MOVE, COPY, DELETE).
 
 ---
 
