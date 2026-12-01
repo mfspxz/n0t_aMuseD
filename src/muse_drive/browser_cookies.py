@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from . import _aes
 
 IS_WINDOWS = sys.platform == "win32"
+_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0  # keep console children silent
 IS_MAC = sys.platform == "darwin"
 
 MUSE_HOSTS = ("muse.ai", "metaai", "metaaivm")
@@ -122,7 +123,7 @@ def _running_processes(names: list[str]) -> bool:
     try:
         if IS_WINDOWS:
             out = subprocess.run(["tasklist"], capture_output=True, text=True,
-                                 timeout=10).stdout
+                                 timeout=10, creationflags=_NO_WINDOW).stdout
             for line in out.splitlines():
                 parts = line.split()
                 if parts and parts[0].strip('"').lower() in wanted:
@@ -580,7 +581,8 @@ def close_browser(profile: Profile) -> bool:
     try:
         if IS_WINDOWS:
             for name in profile.exe_names:
-                subprocess.run(["taskkill", "/IM", name], capture_output=True, timeout=20)
+                subprocess.run(["taskkill", "/IM", name], capture_output=True, timeout=20,
+                               creationflags=_NO_WINDOW)
         else:
             subprocess.run(["pkill", "-x", profile.exe_names[-1]],
                            capture_output=True, timeout=20)

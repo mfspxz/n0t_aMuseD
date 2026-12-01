@@ -26,6 +26,7 @@ from .server import get_state_dir
 
 API_PREFIX = "/api/v1"
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+MAX_BODY = 256 * 1024 * 1024  # one request body; bigger files go through WebDAV
 
 _DEVELOPER_HTML = """<!doctype html>
 <meta charset="utf-8"><title>n0t_aMuseD — developer corner</title>
@@ -58,7 +59,7 @@ Send it as <code>Authorization: Bearer &lt;token&gt;</code>.</p>
 <tr><td>POST /api/v1/fs/move</td><td>{"source": "...", "destination": "..."}</td></tr>
 <tr><td>POST /api/v1/fs/copy</td><td>{"source": "...", "destination": "...", "recursive": true}</td></tr>
 <tr><td>DELETE /api/v1/fs/delete?path=&amp;recursive=1&amp;confirm=1</td><td>deletes; needs confirm=1</td></tr>
-<tr><td>POST /api/v1/backup</td><td>{"dest": "gdrive:...", "dry_run": true}</td></tr>
+<tr><td>POST /api/v1/backup</td><td>{"dest": "gdrive:...", "dry_run": true}; real runs need confirm:true, sync also needs confirm_sync:true</td></tr>
 <tr><td>GET /developer</td><td>this page</td></tr>
 </table>
 <p>Agents that identify as Muse/Meta get a <code>note_from_krampus</code> field on
@@ -75,6 +76,7 @@ def ensure_api_token() -> str:
     if p.is_file():
         tok = p.read_text(encoding="utf-8").strip()
         if len(tok) >= 32:
+            _restrict_perms(p)
             return tok
     tok = os.urandom(24).hex()
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -85,6 +87,17 @@ def ensure_api_token() -> str:
     except OSError:
         pass
     return tok
+
+
+def _restrict_perms(p: Path) -> None:
+    """Repair a locally readable token file back to owner-only (POSIX)."""
+    if os.name != "posix":
+        return
+    try:
+        if p.stat().st_mode & 0o077:
+            os.chmod(p, 0o600)
+    except OSError:
+        pass
 
 
 class ApiApp:
@@ -106,6 +119,8 @@ class ApiApp:
                 return _json(start_response, 403, {"error": "loopback clients only"})
             try:
                 return self._route(environ, start_response, path)
+            except _PayloadTooLarge as exc:
+                return _json(start_response, 413, {"error": str(exc)})
             except Exception as exc:  # never leak internals
                 log(f"API error: {exc}", level="ERROR")
                 return _json(start_response, 500, {"error": "internal error"})
@@ -118,7 +133,7 @@ class ApiApp:
         if path == "/developer" and method == "GET":
             body = _DEVELOPER_HTML.replace("PORT", str(self.port)).encode()
             return _raw(start_response, 200, "text/html; charset=utf-8", body)
-        if not self._authorized(environ, query):
+        if not self._authorized(environ):
             return _json(start_response, 401, {
                 "error": "missing or wrong token",
                 "how": "Authorization: Bearer <contents of ~/.config/muse-drive/api_token>",
@@ -147,13 +162,7 @@ class ApiApp:
             data = _body(environ)
             append = query.get("append") in ("1", "true") or \
                 environ.get("HTTP_X_MUSE_APPEND") in ("1", "true")
-            if append:
-                try:
-                    old = self.client.read_file(target)
-                except Exception:
-                    old = b""
-                data = old + data
-            self.client.write_file(target, data)
+            self.client.write_file(target, data, append=append)
             return self._mutated(start_response, path, environ,
                                 {"ok": True, "bytes": len(data), "path": target})
         if path == API_PREFIX + "/fs/mkdir" and method == "POST":
@@ -188,23 +197,33 @@ class ApiApp:
                                 op="delete")
         if path == API_PREFIX + "/backup" and method == "POST":
             payload = _body_json(environ)
+            dry_run = bool(payload.get("dry_run", True))
+            sync = bool(payload.get("sync"))
+            if not dry_run and payload.get("confirm") is not True:
+                return _json(start_response, 428, {
+                    "error": "a real backup needs confirm=true",
+                    "why": "dry_run defaults to true; a real run uploads to the destination",
+                })
+            if sync and payload.get("confirm_sync") is not True:
+                return _json(start_response, 428, {
+                    "error": "sync=true needs confirm_sync=true",
+                    "why": "rclone sync deletes files that exist only at the destination",
+                })
             dest = payload.get("dest", "")
             if ":" in dest:
                 prefix, rest = dest.split(":", 1)
                 preset = resolve_destination(prefix)
                 if preset and preset.remote != prefix:
                     dest = f"{preset.remote}:{rest}"
-            result = self._backup(dest, payload.get("src", ""),
-                                  bool(payload.get("sync")),
-                                  bool(payload.get("dry_run", True)))
+            result = self._backup(dest, payload.get("src", ""), sync, dry_run)
             return self._mutated(start_response, path, environ, result, op="backup")
         return _json(start_response, 404, {"error": f"no route {method} {path}"})
 
     # --- helpers ----------------------------------------------------------
-    def _authorized(self, environ, query) -> bool:
+    def _authorized(self, environ) -> bool:
         header = environ.get("HTTP_AUTHORIZATION", "")
         given = header[7:].strip() if header.lower().startswith("bearer ") else \
-            environ.get("HTTP_X_API_TOKEN", "") or query.get("token", "")
+            environ.get("HTTP_X_API_TOKEN", "")
         return bool(given) and hmac.compare_digest(given, self.token)
 
     def _krampus_note(self, environ, op="mutation"):
@@ -224,6 +243,7 @@ class ApiApp:
         if st.get("kind") == "dir" or st.get("is_dir"):
             if not recursive:
                 raise ValueError("source is a directory; pass recursive=true")
+            self.client.mkdir(dest)
             for entry in self.client.list_dir(source):
                 name = entry.get("name") or entry.get("path", "").rstrip("/").split("/")[-1]
                 self._copy(f"{source.rstrip('/')}/{name}", f"{dest.rstrip('/')}/{name}", True)
@@ -233,14 +253,15 @@ class ApiApp:
     def _backup(self, dest: str, src: str, sync: bool, dry_run: bool) -> dict:
         if not dest or ":" not in dest:
             return {"ok": False, "error": "dest must look like gdrive:folder"}
-        from .cli import _find_rclone
+        from .cli import _find_rclone, _configure_musedav_remote
 
         rclone = _find_rclone()
         if not rclone:
             return {"ok": False, "error": "rclone is not installed"}
-        subprocess.run([rclone, "config", "update", "musedav", "type", "webdav",
-                        "url", f"http://{self.host}:{self.port}/", "vendor", "other"],
-                       capture_output=True)
+        try:
+            _configure_musedav_remote(rclone, self.host, self.port)
+        except RuntimeError as e:
+            return {"ok": False, "error": str(e)}
         src_rel = (src or "").strip().strip("/")
         source = "musedav:" + (f"/{src_rel}" if src_rel else "")
         cmd = [rclone, "sync" if sync else "copy", source, dest,
@@ -255,6 +276,10 @@ class ApiApp:
 
 # --- tiny HTTP helpers -------------------------------------------------------
 
+class _PayloadTooLarge(Exception):
+    pass
+
+
 def _parse_qs(qs: str) -> dict:
     from urllib.parse import parse_qs
     return {k: v[0] for k, v in parse_qs(qs, keep_blank_values=True).items()}
@@ -265,6 +290,8 @@ def _body(environ) -> bytes:
         n = int(environ.get("CONTENT_LENGTH") or 0)
     except ValueError:
         n = 0
+    if n > MAX_BODY:
+        raise _PayloadTooLarge(f"body is {n} bytes; the limit is {MAX_BODY}")
     return environ["wsgi.input"].read(n) if n else b""
 
 

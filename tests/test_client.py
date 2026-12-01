@@ -44,3 +44,41 @@ def test_headers_reject_non_ascii_cookies():
     from muse_drive.gateway.gateway import AuthError, _hatch_headers
     with pytest.raises(AuthError):
         _hatch_headers("hatch_sess=\ufffd\ufffd")
+
+
+def _client():
+    return MuseWorkspaceClient(cookies_path=Path("/tmp/fake_cookies.txt"))
+
+
+def test_normalize_path_rejects_traversal():
+    c = _client()
+    for bad in ("../etc/passwd", "a/../../b", "..", "workspace/../../x"):
+        with pytest.raises(ValueError):
+            c.normalize_path(bad)
+
+
+def test_normalize_path_rejects_nul():
+    with pytest.raises(ValueError):
+        _client().normalize_path("a\x00b")
+
+
+def test_normalize_path_accepts_relative_and_workspace():
+    c = _client()
+    assert c.normalize_path("") == "workspace"
+    assert c.normalize_path("a\\b") == "workspace/a/b"
+    assert c.normalize_path("/a/b") == "workspace/a/b"
+    assert c.normalize_path("workspace/a") == "workspace/a"
+
+
+def test_netscape_loader_filters_foreign_domains(tmp_path):
+    from muse_drive.gateway.gateway import load_cookies
+    jar = tmp_path / "cookies.txt"
+    jar.write_text(
+        "# Netscape HTTP Cookie File\n"
+        ".muse.ai\tTRUE\t/\tTRUE\t0\that\tgood\n"
+        ".evil.example\tTRUE\t/\tTRUE\t0\tevil\tleak\n",
+        encoding="utf-8",
+    )
+    out = load_cookies(str(jar))
+    assert "hat=good" in out
+    assert "evil" not in out

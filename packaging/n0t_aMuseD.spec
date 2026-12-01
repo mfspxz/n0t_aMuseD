@@ -13,7 +13,7 @@ datas = []
 binaries = []
 hiddenimports = []
 
-for pkg in ("wsgidav", "cheroot", "curl_cffi", "noiseprotocol", "google.protobuf"):
+for pkg in ("wsgidav", "cheroot", "curl_cffi", "certifi", "noiseprotocol", "google.protobuf"):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
     datas += pkg_datas
     binaries += pkg_binaries
@@ -24,6 +24,10 @@ sys.path.insert(0, SRC)
 datas += collect_data_files(
     "muse_drive", includes=["gateway/*.bin", "gateway/*.json"]
 )
+
+# Tray/exe icon (loaded at runtime from the bundle by muse_drive.tray).
+ICON_PATH = os.path.join(SRC, "muse_drive", "assets", "n0t_aMuseD.ico")
+datas += [(ICON_PATH, "muse_drive/assets")]
 
 a = Analysis(
     [os.path.join(SPECPATH, "entry.py")],
@@ -50,6 +54,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=True,
+    console=False,  # windowed: no terminal window, ever; cli.py reattaches to a parent console/pipe
+    icon=ICON_PATH,
     disable_windowed_traceback=False,
 )

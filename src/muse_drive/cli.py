@@ -20,6 +20,7 @@ from .server import (
     clear_daemon_state,
     get_state_dir,
     load_daemon_state,
+    require_loopback,
     save_daemon_state,
     start_server,
 )
@@ -32,6 +33,20 @@ IS_LINUX = SYSTEM == "linux"
 SAFE_PORT_RANGE = range(18844, 18854)
 FALLBACK_PORT = 8844
 DEFAULT_LABEL = "Muse Drive"
+
+# Console-tool children (rclone, net, sc, powershell...) allocate a console
+# window when spawned from our windowed exe; CREATE_NO_WINDOW keeps them silent.
+_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
+
+
+def _run(cmd, **kwargs):
+    kwargs.setdefault("creationflags", _NO_WINDOW)
+    return subprocess.run(cmd, **kwargs)
+
+
+def _popen(cmd, **kwargs):
+    kwargs.setdefault("creationflags", _NO_WINDOW)
+    return subprocess.Popen(cmd, **kwargs)
 
 
 def _serve_log_path() -> Path:
@@ -183,7 +198,7 @@ def _kill_process(pid: int):
         return
     try:
         if IS_WINDOWS:
-            subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+            _run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
         else:
             os.kill(pid, signal.SIGTERM)
             time.sleep(0.5)
@@ -222,7 +237,7 @@ def _webclient_running() -> bool:
     if not IS_WINDOWS:
         return True
     try:
-        res = subprocess.run(["sc", "query", "webclient"], capture_output=True, text=True)
+        res = _run(["sc", "query", "webclient"], capture_output=True, text=True)
         return "RUNNING" in res.stdout.upper()
     except OSError:
         return False
@@ -253,7 +268,7 @@ def _run_elevated_powershell(script: str) -> int:
             f"'-NoProfile','-ExecutionPolicy','Bypass','-File','{script_path}' "
             "-Verb RunAs -Wait -PassThru; exit $p.ExitCode"
         )
-        res = subprocess.run(
+        res = _run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", launcher],
             capture_output=True,
             text=True,
@@ -287,7 +302,7 @@ def _ensure_windows_webclient(allow_elevate: bool = True) -> bool:
         return True
 
     log("Windows WebClient service is stopped; trying 'net start webclient'...")
-    subprocess.run(["net", "start", "webclient"], capture_output=True, text=True)
+    _run(["net", "start", "webclient"], capture_output=True, text=True)
     if _webclient_running():
         return True
 
@@ -310,7 +325,7 @@ def _drive_mapped(target: str) -> bool:
         return True
     letter = target.rstrip(":\\/").upper()
     try:
-        res = subprocess.run(["net", "use"], capture_output=True, text=True)
+        res = _run(["net", "use"], capture_output=True, text=True)
     except OSError:
         return False
     return re.search(rf"^\s*{re.escape(letter)}:\s", res.stdout, re.IGNORECASE | re.MULTILINE) is not None
@@ -349,7 +364,7 @@ def _set_windows_drive_label(target: str, label: str = DEFAULT_LABEL, host: str 
             f"if ($item) {{ $item.Self.Name = '{label}' }}"
         )
         try:
-            res = subprocess.run(
+            res = _run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
                 capture_output=True,
                 text=True,
@@ -374,10 +389,10 @@ def _mount_target(target: str, host: str, port: int) -> tuple[bool, str, int, st
 
     if IS_WINDOWS:
         # Disconnect any stale or existing connection on the target drive
-        subprocess.run(["net", "use", target, "/delete", "/yes"], capture_output=True)
+        _run(["net", "use", target, "/delete", "/yes"], capture_output=True)
 
         print(f"Connecting Windows drive {target} -> {webdav_url} ...")
-        res = subprocess.run(
+        res = _run(
             ["net", "use", target, webdav_url, "/persistent:no"],
             capture_output=True,
             text=True,
@@ -393,7 +408,7 @@ def _mount_target(target: str, host: str, port: int) -> tuple[bool, str, int, st
         unc_path = f"\\\\{host}@{port}\\DavWWWRoot"
         log(f"Retrying mount with UNC path: {target} -> {unc_path} ...")
         print(f"Retrying with UNC path {target} -> {unc_path} ...")
-        res_unc = subprocess.run(
+        res_unc = _run(
             ["net", "use", target, unc_path, "/persistent:no"],
             capture_output=True,
             text=True,
@@ -412,7 +427,7 @@ def _mount_target(target: str, host: str, port: int) -> tuple[bool, str, int, st
 
     if IS_DARWIN:
         print(f"Mounting WebDAV volume on {target_path} ...")
-        res = subprocess.run(
+        res = _run(
             ["mount_webdav", webdav_url, str(target_path)],
             capture_output=True,
             text=True,
@@ -443,7 +458,7 @@ def _mount_target(target: str, host: str, port: int) -> tuple[bool, str, int, st
             "--vfs-cache-mode",
             "writes",
         ]
-        rproc = subprocess.Popen(
+        rproc = _popen(
             cmd,
             start_new_session=True,
             stdout=subprocess.DEVNULL,
@@ -458,7 +473,7 @@ def _mount_target(target: str, host: str, port: int) -> tuple[bool, str, int, st
     # Linux fallback via gio
     if shutil.which("gio"):
         print(f"Attempting gio (GVfs) mount -> dav://{host}:{port}/ ...")
-        res = subprocess.run(
+        res = _run(
             ["gio", "mount", f"dav://{host}:{port}/"],
             capture_output=True,
             text=True,
@@ -486,7 +501,7 @@ def _unmount_target(target: str, mount_method: str = "", host: str = "127.0.0.1"
     log(f"Unmounting target={target}, method={mount_method}")
     if IS_WINDOWS and target:
         print(f"Disconnecting Windows drive {target} ...")
-        res = subprocess.run(["net", "use", target, "/delete", "/yes"], capture_output=True, text=True)
+        res = _run(["net", "use", target, "/delete", "/yes"], capture_output=True, text=True)
         log(f"'net use {target} /delete' returncode: {res.returncode}\n{res.stdout}\n{res.stderr}")
         if res.returncode == 0:
             print(f"Drive {target} disconnected.")
@@ -497,7 +512,7 @@ def _unmount_target(target: str, mount_method: str = "", host: str = "127.0.0.1"
     target_path = Path(target)
     if IS_DARWIN:
         print(f"Unmounting {target_path} ...")
-        subprocess.run(["diskutil", "unmount", str(target_path)], capture_output=True)
+        _run(["diskutil", "unmount", str(target_path)], capture_output=True)
         return
 
     # Linux
@@ -509,17 +524,17 @@ def _unmount_target(target: str, mount_method: str = "", host: str = "127.0.0.1"
             pass
 
     if mount_method == "gio" or shutil.which("gio"):
-        subprocess.run(["gio", "mount", "-u", f"dav://{host}:{port}/"], capture_output=True)
+        _run(["gio", "mount", "-u", f"dav://{host}:{port}/"], capture_output=True)
 
     if rclone_pid and _is_process_running(rclone_pid):
         _kill_process(rclone_pid)
 
     if shutil.which("fusermount3"):
-        subprocess.run(["fusermount3", "-u", str(target_path)], capture_output=True)
+        _run(["fusermount3", "-u", str(target_path)], capture_output=True)
     elif shutil.which("fusermount"):
-        subprocess.run(["fusermount", "-u", str(target_path)], capture_output=True)
+        _run(["fusermount", "-u", str(target_path)], capture_output=True)
     else:
-        subprocess.run(["umount", str(target_path)], capture_output=True)
+        _run(["umount", str(target_path)], capture_output=True)
 
 
 def _print_connection_error_guide(error: Exception, cookies_path: Path | None = None):
@@ -539,7 +554,12 @@ def _print_connection_error_guide(error: Exception, cookies_path: Path | None = 
 def cmd_serve(args):
     """Internal command: run the WebDAV server in the current process."""
     setup_logging()
-    log(f"muse-drive daemon started in pid {os.getpid()} on {args.host}:{args.port}")
+    try:
+        host = require_loopback(args.host)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(2)
+    log(f"muse-drive daemon started in pid {os.getpid()} on {host}:{args.port}")
     try:
         cookies_p = find_cookies_path()
         client = MuseWorkspaceClient(cookies_p)
@@ -549,7 +569,7 @@ def cmd_serve(args):
         sys.exit(1)
 
     try:
-        start_server(args.host, args.port, client)
+        start_server(host, args.port, client)
     except Exception as e:
         log(f"Daemon server crashed: {e}", level="ERROR")
         sys.exit(1)
@@ -558,7 +578,11 @@ def cmd_serve(args):
 def cmd_mount(args):
     """Mount Muse workspace to a local drive letter or directory."""
     target = _resolve_target(args)
-    host = args.host
+    try:
+        host = require_loopback(args.host)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(2)
 
     setup_logging()
 
@@ -652,7 +676,7 @@ def cmd_mount(args):
     try:
         if IS_WINDOWS:
             flags = 0x00000008 | 0x00000200 | 0x08000000
-            proc = subprocess.Popen(
+            proc = _popen(
                 daemon_cmd,
                 creationflags=flags,
                 stdin=subprocess.DEVNULL,
@@ -660,7 +684,7 @@ def cmd_mount(args):
                 stderr=subprocess.STDOUT,
             )
         else:
-            proc = subprocess.Popen(
+            proc = _popen(
                 daemon_cmd,
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,
@@ -810,7 +834,7 @@ def _ensure_webdav(host: str, port: int | None):
         p = state.get("port", FALLBACK_PORT)
         if _http_probe(h, p) is not None:
             log(f"Using running muse-drive daemon on http://{h}:{p}/")
-            return h, p
+            return require_loopback(h), p
     p = _select_mount_port(host, port, "backup")
     client = MuseWorkspaceClient(find_cookies_path())
     client.ping()
@@ -822,9 +846,47 @@ def _ensure_webdav(host: str, port: int | None):
     return host, p
 
 
+MUSEDAV_REMOTE = "musedav"
+
+
+def _configure_musedav_remote(rclone: str, host: str, port: int) -> None:
+    """Point the musedav rclone remote at this daemon without clobbering a stranger.
+
+    A user-created remote with the same name (any type, or a webdav remote that
+    isn't ours) makes us stop instead of overwriting their config.
+    """
+    show = _run([rclone, "config", "show", MUSEDAV_REMOTE], capture_output=True, text=True)
+    if show.returncode == 0:
+        props = {}
+        for line in (show.stdout or "").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                props[k.strip()] = v.strip()
+        rtype = props.get("type", "")
+        url = props.get("url", "")
+        ours = rtype == "webdav" and any(
+            h in url for h in ("127.0.0.1", "localhost", "[::1]", "::1")
+        )
+        if rtype and not ours:
+            raise RuntimeError(
+                f"rclone remote '{MUSEDAV_REMOTE}' already exists and was not created "
+                f"by n0t_aMuseD (type={rtype or '?'}); rename or remove it, then retry"
+            )
+    _run(
+        [rclone, "config", "update", MUSEDAV_REMOTE, "type", "webdav",
+         "url", f"http://{host}:{port}/", "vendor", "other"],
+        capture_output=True,
+    )
+
+
 def cmd_backup(args):
     """Stream workspace content to Google Drive (or any rclone destination)."""
     setup_logging()
+    try:
+        host_arg = require_loopback(args.host)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
     rclone = _find_rclone()
     if not rclone:
         print(
@@ -845,21 +907,21 @@ def cmd_backup(args):
         dest = f"{preset.remote}:{rest}"
 
     try:
-        host, port = _ensure_webdav(args.host, getattr(args, "port", None))
+        host, port = _ensure_webdav(host_arg, getattr(args, "port", None))
     except Exception as e:
         log(f"Backup source unavailable: {e}", level="ERROR")
         _print_connection_error_guide(e)
         return 1
 
     # Point the local webdav remote at the current daemon (port may vary per mount).
-    subprocess.run(
-        [rclone, "config", "update", "musedav", "type", "webdav",
-         "url", f"http://{host}:{port}/", "vendor", "other"],
-        capture_output=True,
-    )
+    try:
+        _configure_musedav_remote(rclone, host, port)
+    except RuntimeError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
     # Validate the remote root (the copy creates the destination folder itself).
     remote_root = dest.split(":", 1)[0] + ":"
-    probe = subprocess.run([rclone, "lsd", remote_root], capture_output=True, text=True)
+    probe = _run([rclone, "lsd", remote_root], capture_output=True, text=True)
     if probe.returncode != 0:
         detail = (probe.stderr or probe.stdout or "").strip().splitlines()
         print("Destination is not usable yet:", file=sys.stderr)
@@ -882,15 +944,15 @@ def cmd_backup(args):
         "--transfers", str(args.transfers),
         "--checkers", "8",
         "--drive-chunk-size", "32M",
-        "--stats", "30s",
-        "--stats-one-line",
-        "--log-level", "INFO",
+        "--log-level", "ERROR",
     ]
     if args.dry_run:
         cmd.append("--dry-run")
     print("Streaming " + (src_rel or "entire workspace") + f" -> {dest} ({verb})")
     print("+ " + " ".join(cmd))
-    rc = subprocess.run(cmd).returncode
+    # Never hand rclone an inherited console: under a windowed exe or scheduled
+    # task that handle can be a phantom console, which blocks on write.
+    rc = _run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
     if rc == 0:
         print("Backup finished.")
     else:
@@ -1027,6 +1089,69 @@ def cmd_wizard(args):
     from .wizard import run_wizard
 
     return run_wizard(args)
+
+
+def cmd_tray(args):
+    """Run n0t_aMuseD in the Windows notification area (tray icon)."""
+    from . import tray
+
+    explicit = getattr(args, "target", None) or getattr(args, "target_opt", None)
+    target = _resolve_target(args) if explicit else None
+    return tray.run(
+        target=target,
+        label=getattr(args, "label", DEFAULT_LABEL),
+        no_elevate=getattr(args, "no_elevate", False),
+        auto_mount=not getattr(args, "no_mount", False),
+    )
+
+
+def _fix_windowed_stdio() -> None:
+    """Windowed builds start with sys.stdout/stderr = None; reconnect them to the
+    parent console or inherited pipe so the CLI still prints."""
+    if not IS_WINDOWS:
+        return
+    if not any(getattr(sys, name) is None for name in ("stdin", "stdout", "stderr")):
+        return
+    import ctypes
+    import io
+    import msvcrt
+
+    k32 = ctypes.windll.kernel32
+    k32.GetStdHandle.restype = ctypes.c_void_p
+    invalid = ctypes.c_void_p(-1).value
+    k32.AttachConsole(ctypes.c_uint32(0xFFFFFFFF))  # ATTACH_PARENT_PROCESS
+    for handle_id, name in {10: "stdin", 11: "stdout", 12: "stderr"}.items():
+        if getattr(sys, name) is not None:
+            continue
+        raw = k32.GetStdHandle(ctypes.c_uint32(-handle_id).value)
+        if not raw or raw == invalid:
+            try:
+                fp = open(
+                    "CONIN$" if name == "stdin" else "CONOUT$",
+                    "r" if name == "stdin" else "w",
+                    encoding="utf-8", errors="replace", buffering=1,
+                )
+            except OSError:
+                fp = open(os.devnull, "r" if name == "stdin" else "w")
+            setattr(sys, name, fp)
+        else:
+            fd = msvcrt.open_osfhandle(raw, os.O_RDONLY if name == "stdin" else os.O_WRONLY)
+            stream = io.TextIOWrapper(
+                io.FileIO(fd, "r" if name == "stdin" else "w", closefd=False),
+                encoding="utf-8", errors="replace", line_buffering=True,
+            )
+            setattr(sys, name, stream)
+
+
+def _windows_created_console_for_us() -> bool:
+    """True when Explorer launched us: our console has no other processes attached."""
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+
+    arr = (ctypes.c_uint32 * 8)()
+    count = ctypes.windll.kernel32.GetConsoleProcessList(arr, 8)
+    return count <= 1
 
 
 def build_parser():
@@ -1198,6 +1323,29 @@ def build_parser():
                           help="Also stream a snapshot to this rclone path (default prompt: gdrive:MuseDrive/workspace)")
     p_wizard.set_defaults(func=cmd_wizard)
 
+    # tray (Windows notification area)
+    p_tray = sub.add_parser(
+        "tray",
+        aliases=["tray-icon"],
+        help="Run in the Windows notification area (icon near the clock)",
+        description=(
+            "Puts n0t_aMuseD next to the clock with a menu to open, mount, and\n"
+            "unmount your Muse drive. Double-clicking the exe starts this\n"
+            "automatically on Windows."
+        ),
+    )
+    p_tray.add_argument("target", nargs="?", default=None,
+                        help="Mount target (default: M: on Windows)")
+    p_tray.add_argument("--target", "-t", dest="target_opt",
+                        help="Mount target path or drive letter")
+    p_tray.add_argument("--label", "-l", default=DEFAULT_LABEL,
+                        help=f'Windows drive label (default: "{DEFAULT_LABEL}")')
+    p_tray.add_argument("--no-mount", action="store_true",
+                        help="Show the tray icon without mounting")
+    p_tray.add_argument("--no-elevate", action="store_true",
+                        help="Never request administrator rights")
+    p_tray.set_defaults(func=cmd_tray)
+
     # internal serve
     p_serve = sub.add_parser("_serve", help="Run the WebDAV daemon (used internally by mount)")
     p_serve.add_argument("--host", default="127.0.0.1")
@@ -1208,11 +1356,16 @@ def build_parser():
 
 
 def main():
+    _fix_windowed_stdio()
     parser = build_parser()
     argv = None
-    if len(sys.argv) == 1 and sys.stdin.isatty():
-        # Double-clicked standalone exe / bare command: go straight to setup.
-        argv = ["wizard"]
+    if len(sys.argv) == 1:
+        # Double-clicked quiet exe: live in the tray. Launched from a terminal:
+        # guide through setup as before.
+        if IS_WINDOWS and _windows_created_console_for_us():
+            argv = ["tray"]
+        elif sys.stdin.isatty():
+            argv = ["wizard"]
     args = parser.parse_args(argv)
     if not hasattr(args, "func"):
         parser.print_help()

@@ -5,7 +5,7 @@
 **Your Muse files, on your computer.**
 
 ![License: Unlicense](https://img.shields.io/badge/license-Unlicense-black)
-![Tests: 77 passing](https://img.shields.io/badge/tests-77_passing-success)
+![Tests: 96 passing](https://img.shields.io/badge/tests-96_passing-success)
 ![Platforms: Windows, Linux, macOS](https://img.shields.io/badge/platforms-Windows_%7C_Linux_%7C_macOS-blue)
 ![No telemetry](https://img.shields.io/badge/telemetry-none-brightgreen)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-yellow)
@@ -80,6 +80,10 @@ announcement](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-age
   Muse/Meta-identified callers get the Krampus note.
 - **The receipts.** The [ACID Blotter](docs/ACID-BLOTTER.md) files every claim,
   correction, and contradiction — including the live system prompt audit.
+- **A tray icon, not a terminal window (Windows).** The daemon runs behind a
+  tray icon next to your clock — right-click for status, mount, unmount, or
+  exit. The released `.exe` is windowed: no console flash anywhere, including
+  under scheduled backups.
 - **One wizard, no Python needed.** `n0t_aMuseD.exe` bundles everything. Four
   steps, every permission explained, and it never starts a backup by itself.
 
@@ -209,6 +213,29 @@ Backups are additive by default (`--sync` mirrors and deletes remote-only
 files). Re-running is safe and resumable; uploads are chunked. Any rclone
 remote works, not only the presets.
 
+### Google Drive: bring your own client_id (do this in 2026)
+
+Google is retiring rclone's shared Google Drive app ID during 2026. Backups
+keep working until then, but a Google account can only get an uninterrupted
+future by naming its own app ID. One-time, ~10 minutes, free, no card:
+
+1. Follow rclone's illustrated steps:
+   <https://rclone.org/drive/#making-your-own-client-id> — Google Cloud
+   project, enable Drive API, OAuth consent screen (External), scopes
+   `drive` (and `drive.metadata.readonly` if you like), Desktop-app client.
+2. Publish the app (the "unverified app" warning on first sign-in is normal;
+   it disappears once Google has verified anything you distribute widely).
+3. Point rclone at it:
+
+   ```bash
+   rclone config update gdrive client_id=YOUR_ID client_secret=YOUR_SECRET
+   rclone config reconnect gdrive:      # answer Y to "Already have a token?"
+   ```
+
+That's it — n0t_aMuseD's `backup` just uses the `gdrive` remote; it never
+needs to see the secret. Keep the app published (not in "Testing"), or the
+sign-in expires weekly.
+
 **Mail clients.** The mount is a normal filesystem, so Outlook (classic and
 new), Thunderbird, Apple Mail, and webmail upload dialogs can attach files
 straight from `M:` and save attachments to it. Keep Outlook `.pst`/`.ost` files
@@ -274,6 +301,7 @@ install.bat
 | Command | What it does |
 | --- | --- |
 | `n0t_aMuseD` / `wizard` | One-shot guided setup (also runs on double-click) |
+| `n0t_aMuseD tray` | Windows tray icon (status / mount / unmount / exit) instead of a console |
 | `n0t_aMuseD cookies [--list \| --browser edge]` | Import your own browser sign-in, locally |
 | `n0t_aMuseD mount [M: \| ~/dir]` | Mount the workspace |
 | `n0t_aMuseD umount` | Unmount and stop the daemon |
@@ -317,7 +345,7 @@ Alias note: `muse-drive` is still installed as a second command name.
 .venv\Scripts\python -m pytest -q
 ```
 
-77 tests, covering the gateway client and mutation schemas, the WsgiDAV
+96 tests, covering the gateway client and mutation schemas, the WsgiDAV
 provider, wizard logic, AES/DPAPI against NIST vectors, browser-cookie import
 (synthetic Chromium and Firefox stores), the REST API (token, loopback,
 Krampus targeting), the MCP server (friction + targeting), and a full HTTP

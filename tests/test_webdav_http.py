@@ -62,11 +62,13 @@ class FakeWorkspaceClient:
     def list_dir(self, rel_path: str) -> list[dict]:
         return self._entries(self.normalize_path(rel_path))
 
-    def read_file(self, rel_path: str) -> bytes:
+    def read_file(self, rel_path: str, offset: int = 0, length: int | None = None) -> bytes:
         rel = self.normalize_path(rel_path)
         if rel not in self.files:
             raise FileNotFoundError(rel)
-        return self.files[rel]
+        data = self.files[rel]
+        end = len(data) if length is None else offset + length
+        return data[offset:end]
 
     def write_file(self, rel_path: str, data: bytes, overwrite: bool = True):
         rel = self.normalize_path(rel_path)

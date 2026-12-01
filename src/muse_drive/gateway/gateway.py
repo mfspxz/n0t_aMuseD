@@ -100,6 +100,13 @@ def fetch_hatch_token(cookies, access_token, vm_id):
     return r.json()["token"]
 
 
+def _cookie_domain_allowed(domain: str) -> bool:
+    """Only Muse/Meta domains may contribute cookies; jars are user-writable."""
+    d = (domain or "").strip().lower().lstrip(".")
+    return any(d == h or d.endswith("." + h)
+               for h in ("muse.ai", "metaai.com", "metaaivm.com", "meta.com"))
+
+
 def load_cookies(path):
     """Accept a curl-style 'a=b; c=d' file or {"cookies": {...}} JSON."""
     raw = open(path, encoding="utf-8-sig").read().strip()
@@ -123,7 +130,7 @@ def load_cookies(path):
         if not line or line.startswith("#"):
             continue
         cols = line.split("\t")
-        if len(cols) >= 7:
+        if len(cols) >= 7 and _cookie_domain_allowed(cols[0]):
             parts.append(f"{cols[5]}={cols[6]}")
     if not parts:
         raise AuthError(f"could not parse cookies file {path}")
@@ -238,23 +245,48 @@ class Gateway:
                 query, body = body, None
             sid = self._open(method, path_params, body, query)
             status, chunks, deadline = None, [], time.time() + timeout
-            while time.time() < deadline:
-                sf = self._read_frame()
-                if sf.stream_id != sid:
-                    continue
-                kind = sf.WhichOneof("kind")
-                if kind == "response":
-                    status = sf.response.status
-                    if sf.response.body:
-                        chunks.append(bytes(sf.response.body))
-                    if sf.response.end_body:
-                        break
-                elif kind == "body_chunk":
-                    chunks.append(bytes(sf.body_chunk.data))
-                    if sf.body_chunk.end_body:
-                        break
-                elif kind == "reset":
-                    raise GatewayError(-1, f"stream reset {sf.reset.code}: {sf.reset.reason}")
+            # ws.recv() has no per-call timeout: a stalled gateway would pin
+            # this thread (and _req_lock) forever, wedging every daemon
+            # request. The watchdog closes the socket at the deadline so
+            # recv() raises and call_with_retry reconnects.
+            stalled = threading.Event()
+
+            def _watchdog():
+                stalled.set()
+                try:
+                    self.ws.close()
+                except Exception:
+                    pass
+
+            timer = threading.Timer(timeout, _watchdog)
+            timer.daemon = True
+            timer.start()
+            try:
+                while time.time() < deadline:
+                    sf = self._read_frame()
+                    if sf.stream_id != sid:
+                        continue
+                    kind = sf.WhichOneof("kind")
+                    if kind == "response":
+                        status = sf.response.status
+                        if sf.response.body:
+                            chunks.append(bytes(sf.response.body))
+                        if sf.response.end_body:
+                            break
+                    elif kind == "body_chunk":
+                        chunks.append(bytes(sf.body_chunk.data))
+                        if sf.body_chunk.end_body:
+                            break
+                    elif kind == "reset":
+                        raise GatewayError(-1, f"stream reset {sf.reset.code}: {sf.reset.reason}")
+            except (GatewayError, TimeoutError):
+                raise
+            except Exception:
+                if stalled.is_set():
+                    raise TimeoutError(f"gateway stalled on {method}; connection reset")
+                raise
+            finally:
+                timer.cancel()
             if status is None:
                 raise TimeoutError(f"no response for {method}")
             payload = b"".join(chunks)

@@ -46,9 +46,22 @@ def clear_daemon_state():
 
 
 DEFAULT_PORT = 8844
+LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
+
+def require_loopback(host: str) -> str:
+    """The WebDAV provider is anonymous, so the listener must stay on loopback."""
+    h = (host or "").strip().lower()
+    if h not in LOOPBACK_HOSTS:
+        raise ValueError(
+            f"refusing to bind '{host}': n0t_aMuseD has no WebDAV authentication, "
+            "so it only listens on loopback (127.0.0.1, ::1 or localhost)"
+        )
+    return h
 
 
 def create_app(client: MuseWorkspaceClient, host: str = "127.0.0.1", port: int = DEFAULT_PORT) -> WsgiDAVApp:
+    host = require_loopback(host)
     provider = MuseDAVProvider(client)
     config = {
         "host": host,
@@ -75,11 +88,14 @@ def create_app(client: MuseWorkspaceClient, host: str = "127.0.0.1", port: int =
 
 def start_server(host: str, port: int, client: MuseWorkspaceClient):
     setup_logging()
+    host = require_loopback(host)
     app = create_app(client, host=host, port=port)
     from .api import ApiApp
 
     app = ApiApp(app, client, host=host, port=port)
-    server = wsgi.Server(bind_addr=(host, port), wsgi_app=app, numthreads=10)
+    # Backups run 8 checkers + 4 transfers against this listener; the Windows
+    # redirector needs threads too, so a small pool starves the whole daemon.
+    server = wsgi.Server(bind_addr=(host, port), wsgi_app=app, numthreads=32)
     log(f"Muse WebDAV server running at http://{host}:{port}/ (API at /api/v1)")
     print(f"Muse WebDAV server running at http://{host}:{port}/")
     print(f"Local API + developer page: http://{host}:{port}/developer (loopback only)")

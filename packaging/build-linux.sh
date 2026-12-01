@@ -17,6 +17,8 @@ fi
     --distpath dist --workpath build
 
 cp LICENSE THIRD_PARTY_LICENSES.md dist/
+(cd dist && sha256sum n0t_aMuseD > SHA256SUMS.txt)
 echo
 echo "Built: $ROOT/dist/n0t_aMuseD"
+echo "SHA256: $(cut -d' ' -f1 dist/SHA256SUMS.txt)"
 echo "Install for the current user with: ./packaging/install-linux.sh"

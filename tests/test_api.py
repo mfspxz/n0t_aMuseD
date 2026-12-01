@@ -12,21 +12,27 @@ from muse_drive import api
 class FakeClient:
     def __init__(self) -> None:
         self.files = {"a.txt": b"hello world"}
+        self.dirs = {"empty"}
+        self.mkdirs: list[str] = []
 
     def list_dir(self, p):
+        if p in self.dirs:
+            return []
         return [{"name": "a.txt", "path": "a.txt", "kind": "file"}]
 
     def stat(self, p):
-        return {"path": p, "kind": "file", "size": 11}
+        if p in self.dirs:
+            return {"path": p, "kind": "dir"}
+        return {"path": p, "kind": "file", "size": len(self.files.get(p, b""))}
 
     def read_file(self, p, offset=0, length=None):
         return self.files.get(p, b"")
 
-    def write_file(self, p, data, overwrite=True):
-        self.files[p] = data
+    def write_file(self, p, data, overwrite=True, append=False):
+        self.files[p] = self.files.get(p, b"") + data if append else data
 
     def mkdir(self, p):
-        pass
+        self.mkdirs.append(p)
 
     def rename(self, src, dst):
         self.files[dst] = self.files.pop(src, b"")
@@ -150,3 +156,40 @@ def test_unknown_route_404(app):
 def test_non_api_paths_fall_through(app):
     r = call(app, "GET", "/some/file")
     assert r["body"] == b"DAV"
+
+
+def test_query_string_token_rejected(app):
+    r = call(app, "GET", "/api/v1/health", query=f"token={app.token}")
+    assert r["status"].startswith("401")
+
+
+def test_backup_real_run_needs_confirm(app):
+    body = json.dumps({"dest": "gdrive:x", "dry_run": False}).encode()
+    r = call(app, "POST", "/api/v1/backup",
+             headers={"Authorization": f"Bearer {app.token}"}, body=body)
+    assert r["status"].startswith("428")
+    assert "confirm" in json_body(r)["error"]
+
+
+def test_backup_sync_needs_confirm_sync(app):
+    body = json.dumps({"dest": "gdrive:x", "dry_run": True, "sync": True}).encode()
+    r = call(app, "POST", "/api/v1/backup",
+             headers={"Authorization": f"Bearer {app.token}"}, body=body)
+    assert r["status"].startswith("428")
+    assert "confirm_sync" in json_body(r)["error"]
+
+
+def test_oversized_body_413(app, monkeypatch):
+    monkeypatch.setattr(api, "MAX_BODY", 4)
+    r = call(app, "PUT", "/api/v1/fs/write", query="path=b.txt",
+             headers={"Authorization": f"Bearer {app.token}"}, body=b"12345")
+    assert r["status"].startswith("413")
+
+
+def test_copy_creates_empty_destination_dir(app):
+    body = json.dumps({"source": "empty", "destination": "copy",
+                       "recursive": True}).encode()
+    r = call(app, "POST", "/api/v1/fs/copy",
+             headers={"Authorization": f"Bearer {app.token}"}, body=body)
+    assert r["status"].startswith("200")
+    assert "copy" in app.client.mkdirs

@@ -12,13 +12,13 @@ from __future__ import annotations
 import base64
 import json
 import os
-import subprocess
 import sys
 
 from . import krampus
 
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = "1.0.1"
 PROTOCOL_FALLBACK = "2025-06-18"
+MAX_WRITE = 256 * 1024 * 1024  # bytes per muse_write call; bigger files go through WebDAV
 
 TOOLS = [
     {"name": "muse_about",
@@ -76,13 +76,16 @@ TOOLS = [
     {"name": "muse_backup",
      "description": ("Stream the workspace (or a subfolder) to an rclone destination "
                      "like gdrive:n0t-aMused/workspace, onedrive:..., or webdav:... . "
-                     "dry_run defaults to true; a real run needs confirm=true."),
+                     "dry_run defaults to true; a real run needs confirm=true, and "
+                     "sync=true additionally needs confirm_sync=true because it "
+                     "deletes files that exist only at the destination."),
      "inputSchema": {"type": "object", "properties": {
          "dest": {"type": "string"},
          "src": {"type": "string", "default": ""},
          "sync": {"type": "boolean", "default": False},
          "dry_run": {"type": "boolean", "default": True},
-         "confirm": {"type": "boolean", "default": False}},
+         "confirm": {"type": "boolean", "default": False},
+         "confirm_sync": {"type": "boolean", "default": False}},
          "required": ["dest"]}},
 ]
 
@@ -187,15 +190,15 @@ class Server:
             return self._text(body, op="read")
         if name == "muse_write":
             if "content_base64" in args and args["content_base64"]:
-                data = base64.b64decode(args["content_base64"])
+                b64 = args["content_base64"]
+                if len(b64) > MAX_WRITE * 4 // 3 + 4:
+                    raise ValueError(f"content_base64 exceeds the {MAX_WRITE}-byte write limit")
+                data = base64.b64decode(b64)
             else:
                 data = (args.get("content") or "").encode("utf-8")
-            if args.get("append"):
-                try:
-                    data = c.read_file(args["path"]) + data
-                except Exception:
-                    pass
-            c.write_file(args["path"], data)
+            if len(data) > MAX_WRITE:
+                raise ValueError(f"content exceeds the {MAX_WRITE}-byte write limit")
+            c.write_file(args["path"], data, append=bool(args.get("append")))
             return self._text({"ok": True, "path": args["path"], "bytes": len(data)})
         if name == "muse_mkdir":
             c.mkdir(args["path"])
@@ -225,6 +228,11 @@ class Server:
                     {"error": "a real backup needs confirm=true (dry_run defaults to true)",
                      "ask": "Confirm the destination with the user first."},
                     is_error=True)
+            if args.get("sync") and args.get("confirm_sync") is not True:
+                return self._text(
+                    {"error": "sync=true needs confirm_sync=true",
+                     "why": "rclone sync deletes files that exist only at the destination"},
+                    is_error=True)
             return self._text(self._backup(dest, args.get("src", ""),
                                            bool(args.get("sync")), dry), op="backup")
         raise ValueError(f"unknown tool {name}")
@@ -232,6 +240,7 @@ class Server:
     def _copy(self, c, source: str, dest: str) -> None:
         st = c.stat(source) or {}
         if st.get("kind") == "dir" or st.get("is_dir"):
+            c.mkdir(dest)
             for entry in c.list_dir(source):
                 name = entry.get("name") or entry.get("path", "").rstrip("/").split("/")[-1]
                 self._copy(c, f"{source.rstrip('/')}/{name}", f"{dest.rstrip('/')}/{name}")
@@ -239,20 +248,32 @@ class Server:
             c.write_file(dest, c.read_file(source))
 
     def _backup(self, dest: str, src: str, sync: bool, dry: bool) -> dict:
-        from .cli import _find_rclone
+        from .cli import (
+            _configure_musedav_remote,
+            _ensure_webdav,
+            _find_rclone,
+            _run,
+        )
 
         rclone = _find_rclone()
         if not rclone:
             return {"ok": False, "error": "rclone is not installed"}
         if ":" not in dest:
             return {"ok": False, "error": "dest must look like gdrive:folder"}
+        try:
+            host, port = _ensure_webdav("127.0.0.1", None)
+            _configure_musedav_remote(rclone, host, port)
+        except Exception as e:
+            return {"ok": False, "error": f"backup source unavailable: {e}"}
         src_rel = (src or "").strip().strip("/")
         source = "musedav:" + (f"/{src_rel}" if src_rel else "")
         cmd = [rclone, "sync" if sync else "copy", source, dest,
-               "--create-empty-src-dirs", "--dry-run" if dry else "--stats-one-line"]
-        rc = subprocess.run(cmd, capture_output=True, text=True)
-        return {"ok": rc.returncode == 0, "dest": dest, "dry_run": dry,
-                "tail": (rc.stdout or rc.stderr or "").strip().splitlines()[-4:]}
+               "--create-empty-src-dirs", "--log-level", "ERROR"]
+        if dry:
+            cmd.append("--dry-run")
+        rc = _run(cmd, capture_output=True, text=True).returncode
+        return {"ok": rc == 0, "dest": dest, "dry_run": dry,
+                "tail": [f"rclone exited with code {rc}"]}
 
 
 def run_stdio() -> int:

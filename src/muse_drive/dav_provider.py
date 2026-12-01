@@ -41,6 +41,53 @@ def _delete_tree(client: MuseWorkspaceClient, rel_path: str):
     client.delete(rel_path, missing_ok=True, recursive=True)
 
 
+class _RangeReader(io.RawIOBase):
+    """File-like view of a gateway file that fetches only what is read.
+
+    rclone (and any ranged GET) asks for slices of large archives; reading the
+    whole file up front per request meant minutes of silence, ~1 MB/s bursts,
+    and hundreds of MB of RAM per concurrent transfer.
+    """
+
+    def __init__(self, client: MuseWorkspaceClient, rel_path: str, size: int):
+        super().__init__()
+        self._client = client
+        self._rel_path = rel_path
+        self._size = max(size, 0)
+        self._pos = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        if whence == io.SEEK_SET:
+            pos = offset
+        elif whence == io.SEEK_CUR:
+            pos = self._pos + offset
+        elif whence == io.SEEK_END:
+            pos = self._size + offset
+        else:
+            raise ValueError(f"invalid whence {whence}")
+        self._pos = max(0, pos)
+        return self._pos
+
+    def tell(self) -> int:
+        return self._pos
+
+    def read(self, n: int = -1) -> bytes:
+        if self._pos >= self._size:
+            return b""
+        want = self._size - self._pos if n is None or n < 0 else min(n, self._size - self._pos)
+        if want <= 0:
+            return b""
+        data = self._client.read_file(self._rel_path, offset=self._pos, length=want)
+        self._pos += len(data)
+        return data
+
+
 class MuseFileResource(DAVNonCollection):
     """Represents a regular file stored in Muse workspace."""
 
@@ -93,9 +140,11 @@ class MuseFileResource(DAVNonCollection):
     def support_ranges(self) -> bool:
         return True
 
-    def get_content(self) -> io.BytesIO:
-        data = self.client.read_file(self.rel_path)
-        return io.BytesIO(data)
+    def get_content(self) -> io.IOBase:
+        size = self.get_content_length()
+        if size > 0:
+            return _RangeReader(self.client, self.rel_path, size)
+        return io.BytesIO(self.client.read_file(self.rel_path))
 
     def begin_write(self, content_type: str | None = None) -> io.BytesIO:
         class _UploadBuffer(io.BytesIO):
@@ -131,24 +180,32 @@ class MuseFileResource(DAVNonCollection):
 class MuseDirectoryResource(DAVCollection):
     """Represents a directory in Muse workspace."""
 
-    def __init__(self, path: str, environ: dict, provider: "MuseDAVProvider"):
+    def __init__(self, path: str, environ: dict, provider: "MuseDAVProvider", stat_data: dict | None = None):
         super().__init__(path, environ)
         self.provider = provider
         self.client: MuseWorkspaceClient = provider.client
         self.rel_path = _clean_dav_path(path)
+        # Listings already carry per-entry metadata; hold it so PROPFIND does
+        # not fire one gateway stat per child directory (O(N) round-trips).
+        self._stat = stat_data
+        self._stat_fetched = stat_data is not None
 
     def get_creation_date(self) -> float:
         return self.get_last_modified()
 
     def get_last_modified(self) -> float:
-        if self.rel_path:
-            stat_data = self.client.stat(self.rel_path)
-            if stat_data:
-                m = stat_data.get("modifiedAt") or stat_data.get("modified_ms")
-                if isinstance(m, (int, float)):
-                    return m / 1000.0
-                if isinstance(m, str):
-                    return _iso_to_timestamp(m)
+        if self._stat is None and not self._stat_fetched:
+            self._stat_fetched = True
+            try:
+                self._stat = self.client.stat(self.rel_path) if self.rel_path else None
+            except Exception:
+                self._stat = None
+        if self._stat:
+            m = self._stat.get("modifiedAt") or self._stat.get("modified_ms")
+            if isinstance(m, (int, float)):
+                return m / 1000.0
+            if isinstance(m, str):
+                return _iso_to_timestamp(m)
         return self.provider.start_time
 
     def get_member_names(self) -> list[str]:
@@ -164,7 +221,7 @@ class MuseDirectoryResource(DAVCollection):
                 continue
             child_path = f"{self.path.rstrip('/')}/{name}"
             if _is_dir_entry(e):
-                members.append(MuseDirectoryResource(child_path, self.environ, self.provider))
+                members.append(MuseDirectoryResource(child_path, self.environ, self.provider, stat_data=e))
             else:
                 members.append(MuseFileResource(child_path, self.environ, self.provider, stat_data=e))
         return members
@@ -217,7 +274,10 @@ class MuseDAVProvider(DAVProvider):
         if not clean_path:
             return MuseDirectoryResource(path, environ, self)
 
-        stat_data = self.client.stat(clean_path)
+        try:
+            stat_data = self.client.stat(clean_path)
+        except ValueError:
+            return None  # path traversal attempt: pretend it doesn't exist
         if stat_data:
             if stat_data.get("kind") in ("dir", "directory") or stat_data.get("type") in ("dir", "directory"):
                 return MuseDirectoryResource(path, environ, self)

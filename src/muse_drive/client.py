@@ -37,7 +37,6 @@ def find_cookies_path() -> Path:
         # Standard muse-cli locations
         Path.home() / ".config" / "muse-cli" / "cookies.txt",
         Path.home() / ".config" / "muse-drive" / "cookies.txt",
-        Path.cwd() / "cookies.txt",
         Path.home() / "cookies.txt",
     ]
 
@@ -61,11 +60,23 @@ def find_cookies_path() -> Path:
     )
 
 
+def _harden_private_file(path: Path) -> None:
+    """Repair an existing cookie jar back to owner-only (POSIX; no-op on Windows)."""
+    if os.name != "posix":
+        return
+    try:
+        if path.stat().st_mode & 0o077:
+            os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 class MuseWorkspaceClient:
     """Thread-safe client for interacting with Muse cloud workspace."""
 
     def __init__(self, cookies_path: Path | None = None):
         self.cookies_path = cookies_path or find_cookies_path()
+        _harden_private_file(self.cookies_path)
         self._lock = threading.RLock()
         self._client: GatewayClient | None = None
         self._cache_dir: dict[str, tuple[float, list[dict]]] = {}
@@ -111,13 +122,22 @@ class MuseWorkspaceClient:
         return True
 
     def normalize_path(self, rel_path: str) -> str:
-        """Ensure path resolves relative to workspace."""
-        p = rel_path.strip().replace("\\", "/").strip("/")
-        if not p or p == ".":
+        """Resolve a relative path inside workspace; refuse escapes and NULs."""
+        p = (rel_path or "").strip().replace("\\", "/")
+        if "\x00" in p:
+            raise ValueError("path contains a NUL byte")
+        parts = []
+        for seg in p.split("/"):
+            if seg in ("", "."):
+                continue
+            if seg == "..":
+                raise ValueError(f"path escapes the workspace: {rel_path!r}")
+            parts.append(seg)
+        if not parts:
             return "workspace"
-        if p == "workspace" or p.startswith("workspace/"):
-            return p
-        return f"workspace/{p}"
+        if parts[0] == "workspace":
+            return "/".join(parts)
+        return "workspace/" + "/".join(parts)
 
     def invalidate_cache(self, rel_path: str | None = None):
         if rel_path is None:
@@ -204,8 +224,13 @@ class MuseWorkspaceClient:
 
         return b"".join(chunks)
 
-    def write_file(self, rel_path: str, data: bytes, overwrite: bool = True):
-        """Write binary data to a workspace file using chunked upload."""
+    def write_file(self, rel_path: str, data: bytes, overwrite: bool = True,
+                   append: bool = False):
+        """Write binary data to a workspace file using chunked upload.
+
+        append=True appends every chunk via the gateway's native append flag,
+        so concurrent appenders never read-modify-write the whole file.
+        """
         norm_path = self.normalize_path(rel_path)
         offset = 0
         is_first = True
@@ -217,11 +242,15 @@ class MuseWorkspaceClient:
                 break
 
             b64_data = base64.b64encode(chunk).decode("ascii")
+            if append:
+                overwrite_flag, append_flag = False, True
+            else:
+                overwrite_flag, append_flag = (overwrite if is_first else False), not is_first
             body = {
                 "path": norm_path,
                 "data_base64": b64_data,
-                "overwrite": overwrite if is_first else False,
-                "append": not is_first,
+                "overwrite": overwrite_flag,
+                "append": append_flag,
                 "create_parent": True,
             }
             res = self.call_with_retry("fs.write", body)

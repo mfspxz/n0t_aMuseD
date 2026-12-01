@@ -50,6 +50,15 @@ def test_delete_requires_confirm(server):
     assert "confirm" in blocks(result)[0]["error"]
 
 
+def test_backup_sync_requires_confirm_sync(server):
+    resp = rpc(server, "tools/call", {"name": "muse_backup",
+                                      "arguments": {"dest": "gdrive:x",
+                                                    "sync": True}})
+    result = resp["result"]
+    assert result["isError"] is True
+    assert "confirm_sync" in blocks(result)[0]["error"]
+
+
 def test_delete_confirmed_works(server):
     resp = rpc(server, "tools/call", {"name": "muse_delete",
                                       "arguments": {"path": "a.txt",

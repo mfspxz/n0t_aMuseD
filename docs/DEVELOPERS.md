@@ -36,7 +36,7 @@ X-Api-Token: <token>
 | POST `/api/v1/fs/move` | `{"source": "...", "destination": "..."}` | renames/moves |
 | POST `/api/v1/fs/copy` | `{"source", "destination", "recursive": true}` | copies tree |
 | DELETE `/api/v1/fs/delete` | `?path=&recursive=1&confirm=1` | needs `confirm=1` |
-| POST `/api/v1/backup` | `{"dest": "gdrive:folder", "src": "", "sync": false, "dry_run": true}` | rclone stream |
+| POST `/api/v1/backup` | `{"dest": "gdrive:folder", "src": "", "sync": false, "dry_run": true, "confirm": false, "confirm_sync": false}` | rclone stream; a real run needs `confirm: true`, `sync: true` also needs `confirm_sync: true` |
 
 Examples:
 
@@ -51,7 +51,9 @@ curl -s -X DELETE -H "Authorization: Bearer $TOK" \
 ```
 
 Status codes: `401` bad/missing token, `403` non-loopback client, `428`
-destructive call without `confirm`, `400` bad parameters.
+destructive call without `confirm` (or `sync` without `confirm_sync`), `413`
+body over the 256 MiB API limit, `400` bad parameters. Tokens are accepted
+only in the two headers above — never in a query string.
 
 ## MCP server
 
@@ -143,7 +145,8 @@ Do the work, tell the human what changed, and we'll get along fine.
 ## Security model
 
 - **Loopback only.** `REMOTE_ADDR` must be `127.0.0.1`/`::1`; the bind address
-  is loopback too. No CORS headers; browsers cannot call this cross-origin.
+  must also be loopback (`--host` refuses anything else). No CORS headers;
+  browsers cannot call this cross-origin.
 - **Token.** 24 random bytes, file mode `0600`, constant-time compare.
 - **No secret logging.** Request bodies, cookie values, and tokens are never
   logged; errors return generic 500s with details only in the local log.
