@@ -826,67 +826,13 @@ def _find_rclone() -> str | None:
     return None
 
 
-def _ensure_webdav(host: str, port: int | None):
-    """Reuse the running daemon, or start an in-process WebDAV server for backup."""
-    state = load_daemon_state()
-    if state and _is_process_running(state.get("pid", 0)):
-        h = state.get("host", host)
-        p = state.get("port", FALLBACK_PORT)
-        if _http_probe(h, p) is not None:
-            log(f"Using running muse-drive daemon on http://{h}:{p}/")
-            return require_loopback(h), p
-    p = _select_mount_port(host, port, "backup")
-    client = MuseWorkspaceClient(find_cookies_path())
-    client.ping()
-    thread = threading.Thread(target=start_server, args=(host, p, client), daemon=True)
-    thread.start()
-    if not _wait_for_server(host, p, timeout=15.0):
-        raise RuntimeError(f"temporary WebDAV server did not start on http://{host}:{p}/")
-    log(f"Started temporary WebDAV server on http://{host}:{p}/")
-    return host, p
-
-
-MUSEDAV_REMOTE = "musedav"
-
-
-def _configure_musedav_remote(rclone: str, host: str, port: int) -> None:
-    """Point the musedav rclone remote at this daemon without clobbering a stranger.
-
-    A user-created remote with the same name (any type, or a webdav remote that
-    isn't ours) makes us stop instead of overwriting their config.
-    """
-    show = _run([rclone, "config", "show", MUSEDAV_REMOTE], capture_output=True, text=True)
-    if show.returncode == 0:
-        props = {}
-        for line in (show.stdout or "").splitlines():
-            if "=" in line:
-                k, v = line.split("=", 1)
-                props[k.strip()] = v.strip()
-        rtype = props.get("type", "")
-        url = props.get("url", "")
-        ours = rtype == "webdav" and any(
-            h in url for h in ("127.0.0.1", "localhost", "[::1]", "::1")
-        )
-        if rtype and not ours:
-            raise RuntimeError(
-                f"rclone remote '{MUSEDAV_REMOTE}' already exists and was not created "
-                f"by n0t_aMuseD (type={rtype or '?'}); rename or remove it, then retry"
-            )
-    _run(
-        [rclone, "config", "update", MUSEDAV_REMOTE, "type", "webdav",
-         "url", f"http://{host}:{port}/", "vendor", "other"],
-        capture_output=True,
-    )
-
-
 def cmd_backup(args):
-    """Stream workspace content to Google Drive (or any rclone destination)."""
+    """Copy workspace content into Google Drive (or any rclone destination).
+
+    Files are read from the Muse gateway and piped into rclone's own uploader;
+    nothing is staged locally and no local server is involved.
+    """
     setup_logging()
-    try:
-        host_arg = require_loopback(args.host)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 2
     rclone = _find_rclone()
     if not rclone:
         print(
@@ -906,26 +852,20 @@ def cmd_backup(args):
     if preset and preset.remote != prefix:
         dest = f"{preset.remote}:{rest}"
 
+    client = MuseWorkspaceClient(find_cookies_path())
     try:
-        host, port = _ensure_webdav(host_arg, getattr(args, "port", None))
+        client.ping()
     except Exception as e:
         log(f"Backup source unavailable: {e}", level="ERROR")
         _print_connection_error_guide(e)
         return 1
 
-    # Point the local webdav remote at the current daemon (port may vary per mount).
-    try:
-        _configure_musedav_remote(rclone, host, port)
-    except RuntimeError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 2
-    # Validate the remote root (the copy creates the destination folder itself).
-    remote_root = dest.split(":", 1)[0] + ":"
-    probe = _run([rclone, "lsd", remote_root], capture_output=True, text=True)
-    if probe.returncode != 0:
-        detail = (probe.stderr or probe.stdout or "").strip().splitlines()
+    from .backup import probe_remote, run_backup
+
+    ok, detail = probe_remote(rclone, dest)
+    if not ok:
         print("Destination is not usable yet:", file=sys.stderr)
-        for line in detail[-6:]:
+        for line in detail:
             print("  " + line, file=sys.stderr)
         print(
             "\nFor Google Drive, authorize once with:\n"
@@ -936,28 +876,50 @@ def cmd_backup(args):
         return 2
 
     src_rel = (args.src or "").strip().strip("/")
-    source = "musedav:" + (f"/{src_rel}" if src_rel else "")
     verb = "sync" if args.sync else "copy"
-    cmd = [
-        rclone, verb, source, dest,
-        "--create-empty-src-dirs",
-        "--transfers", str(args.transfers),
-        "--checkers", "8",
-        "--drive-chunk-size", "32M",
-        "--log-level", "ERROR",
-    ]
-    if args.dry_run:
-        cmd.append("--dry-run")
-    print("Streaming " + (src_rel or "entire workspace") + f" -> {dest} ({verb})")
-    print("+ " + " ".join(cmd))
-    # Never hand rclone an inherited console: under a windowed exe or scheduled
-    # task that handle can be a phantom console, which blocks on write.
-    rc = _run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
-    if rc == 0:
+    print(f"Streaming {src_rel or 'entire workspace'} -> {dest} "
+          f"({verb}{', dry run' if args.dry_run else ''})")
+    last = [0]
+
+    def progress(rel, done, total):
+        if done == total or done - last[0] >= 25:
+            last[0] = done
+            print(f"  {done}/{total} {rel}")
+
+    try:
+        summary = run_backup(
+            client, rclone, dest, src=src_rel, sync=args.sync,
+            dry_run=args.dry_run, transfers=args.transfers, progress=progress,
+        )
+    except Exception as e:
+        print(f"Backup failed: {e}", file=sys.stderr)
+        _print_connection_error_guide(e)
+        return 1
+    if "error" in summary and not summary.get("files"):
+        print("Backup failed: " + str(summary["error"]), file=sys.stderr)
+        for line in summary.get("detail") or []:
+            print("  " + line, file=sys.stderr)
+        return 2
+
+    if summary["failed_count"]:
+        print(f"{summary['failed_count']} file(s) failed:", file=sys.stderr)
+        for f in summary["failed"]:
+            print(f"  {f['path']}: {f['error']}", file=sys.stderr)
+    mib = summary["bytes"] / 1024 / 1024
+    planned = summary["files"] - summary["skipped"]
+    count = summary["uploaded"] if not summary["dry_run"] else planned
+    action = "Would upload" if summary["dry_run"] else "Uploaded"
+    line = (f"{action} {count} file(s) ({mib:.1f} MiB), "
+            f"skipped {summary['skipped']} unchanged, "
+            f"{summary['empty_dirs']} empty dir(s)")
+    if summary["sync"]:
+        line += f", deleted {summary['deleted']} extra file(s)"
+    print(line)
+    if summary["dry_run"]:
+        print("Dry run: nothing was changed.")
+    elif not summary["failed_count"]:
         print("Backup finished.")
-    else:
-        print(f"rclone exited with code {rc}", file=sys.stderr)
-    return rc
+    return 0 if summary["failed_count"] == 0 else 1
 
 
 def _import_with_consent(profile, dest: str, auto: bool | None):
@@ -1241,8 +1203,6 @@ def build_parser():
     p_backup.add_argument("--sync", action="store_true",
                           help="Mirror destination (deletes remote-only files); default is additive copy")
     p_backup.add_argument("--dry-run", action="store_true", help="Preview what would transfer")
-    p_backup.add_argument("--host", default="127.0.0.1", help=argparse.SUPPRESS)
-    p_backup.add_argument("--port", "-p", type=int, default=None, help="Local WebDAV port (optional)")
     p_backup.set_defaults(func=cmd_backup)
 
     # cookies (read the user's own sign-in from a browser, locally)

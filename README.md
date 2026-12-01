@@ -5,7 +5,7 @@
 **Your Muse files, on your computer.**
 
 ![License: Unlicense](https://img.shields.io/badge/license-Unlicense-black)
-![Tests: 96 passing](https://img.shields.io/badge/tests-96_passing-success)
+![Tests: 96 passing](https://img.shields.io/badge/tests-105_passing-success)
 ![Platforms: Windows, Linux, macOS](https://img.shields.io/badge/platforms-Windows_%7C_Linux_%7C_macOS-blue)
 ![No telemetry](https://img.shields.io/badge/telemetry-none-brightgreen)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-yellow)
@@ -181,8 +181,12 @@ Nothing stays elevated; the long-running daemon runs as you. Decline with
 The upload is done by [rclone](https://rclone.org), a separate open-source
 tool that never sees your Muse sign-in. Your provider shows its own consent
 screen for its own scope; the resulting token is stored by rclone in rclone's
-config, not in this project. The snapshot streams from the local daemon to
-your storage — large workspaces don't touch your disk.
+config, not in this project.
+
+`backup` reads the workspace from the Muse gateway in 2 MiB windows and pipes
+each file straight into rclone's own uploader — your local server is not in
+the middle and nothing is staged on your disk. That means Google Drive's own
+chunking, retries and parallel uploads do the work.
 
 ### Linux — no root
 
@@ -210,8 +214,9 @@ n0t_aMuseD backup --dest gdrive:n0t-aMused/workspace --dry-run
 ```
 
 Backups are additive by default (`--sync` mirrors and deletes remote-only
-files). Re-running is safe and resumable; uploads are chunked. Any rclone
-remote works, not only the presets.
+files). Files already at the destination with the same size are skipped, so
+re-running resumes instead of re-uploading. Any rclone remote works, not only
+the presets.
 
 ### Google Drive: bring your own client_id (do this in 2026)
 
@@ -345,11 +350,12 @@ Alias note: `muse-drive` is still installed as a second command name.
 .venv\Scripts\python -m pytest -q
 ```
 
-96 tests, covering the gateway client and mutation schemas, the WsgiDAV
-provider, wizard logic, AES/DPAPI against NIST vectors, browser-cookie import
-(synthetic Chromium and Firefox stores), the REST API (token, loopback,
-Krampus targeting), the MCP server (friction + targeting), and a full HTTP
-round-trip (OPTIONS, PROPFIND, PUT, GET, MKCOL, MOVE, COPY, DELETE).
+105 tests, covering the gateway client and mutation schemas, the WsgiDAV
+provider, the backup engine (planning, skip rules, sync deletion), wizard
+logic, AES/DPAPI against NIST vectors, browser-cookie import (synthetic
+Chromium and Firefox stores), the REST API (token, loopback, Krampus
+targeting), the MCP server (friction + targeting), and a full HTTP round-trip
+(OPTIONS, PROPFIND, PUT, GET, MKCOL, MOVE, COPY, DELETE).
 
 ---
 

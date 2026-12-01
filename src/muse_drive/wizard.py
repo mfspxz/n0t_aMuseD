@@ -317,7 +317,6 @@ def run_wizard(args) -> int:
                             default=False, auto=auto):
                 cmd_backup(argparse.Namespace(
                     dest=chosen, src="", transfers=4, sync=False, dry_run=False,
-                    host="127.0.0.1", port=None,
                 ))
             else:
                 print("Skipped the snapshot.")

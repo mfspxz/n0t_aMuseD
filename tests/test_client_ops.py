@@ -71,10 +71,10 @@ class TestClientFileOperations(unittest.TestCase):
         self.assertEqual(self.client.stat("flaky.txt"), {"kind": "file", "size": 5})
 
     def test_write_chunks_with_overwrite_then_append(self):
-        from muse_drive.client import CHUNK_SIZE
+        from muse_drive.client import WRITE_CHUNK_SIZE
 
         self.gateway.call_json.return_value = {"ok": True}
-        payload = b"x" * (CHUNK_SIZE + 10)
+        payload = b"x" * (WRITE_CHUNK_SIZE + 10)
         self.client.write_file("big.bin", payload)
 
         bodies = [c.kwargs["body"] for c in self.gateway.call_json.call_args_list]
@@ -84,6 +84,29 @@ class TestClientFileOperations(unittest.TestCase):
         self.assertFalse(bodies[1]["overwrite"])
         self.assertTrue(bodies[1]["append"])
         self.assertEqual(bodies[0]["path"], "workspace/big.bin")
+
+    def test_reads_use_large_windows(self):
+        import base64
+
+        from muse_drive.client import READ_CHUNK_SIZE
+
+        size = 3 * READ_CHUNK_SIZE + 5
+        bodies = []
+
+        def fake_call(method, body):
+            if method == "fs.stat":
+                return {"kind": "file", "size": size}
+            bodies.append(body)
+            off, n = body["offset"], min(body["len"], size - body["offset"])
+            return {"data_base64": base64.b64encode(b"z" * n).decode(),
+                    "eof": off + n >= size}
+
+        self.gateway.call_json.side_effect = fake_call
+        data = self.client.read_file("big.bin")
+        self.assertEqual(len(data), size)
+        self.assertEqual(len(bodies), 4)
+        self.assertTrue(all(b["len"] <= READ_CHUNK_SIZE for b in bodies))
+        self.assertEqual(bodies[0]["len"], READ_CHUNK_SIZE)
 
 
 if __name__ == "__main__":

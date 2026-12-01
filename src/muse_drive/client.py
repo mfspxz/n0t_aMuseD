@@ -9,7 +9,12 @@ from typing import Any
 
 from .gateway import GatewayClient, load_cookies, AuthError, GatewayError
 
-CHUNK_SIZE = 32 * 1024  # 32KB chunks compliant with Noise protocol frame limits
+# The daemon serves fs.read responses in ~2 MiB windows; asking for more
+# just gets clamped, so this is one round-trip per 2 MiB with no downside.
+READ_CHUNK_SIZE = 2 * 1024 * 1024
+# fs.write request bodies travel inside a single Noise frame (64 KiB limit),
+# and base64 inflates by 4/3: 44 KiB of raw data lands just under the cap.
+WRITE_CHUNK_SIZE = 44 * 1024
 
 
 def get_default_cookies_path() -> Path:
@@ -207,7 +212,7 @@ class MuseWorkspaceClient:
         remaining = target_len
 
         while remaining > 0 or (target_len <= 0 and cur_offset == 0):
-            fetch_len = min(CHUNK_SIZE, remaining) if remaining > 0 else CHUNK_SIZE
+            fetch_len = min(READ_CHUNK_SIZE, remaining) if remaining > 0 else READ_CHUNK_SIZE
             body = {"path": norm_path, "offset": cur_offset, "len": fetch_len}
             read_res = self.call_with_retry("fs.read", body)
             res_data = read_res.get("result", read_res) if isinstance(read_res, dict) else {}
@@ -237,7 +242,7 @@ class MuseWorkspaceClient:
         total = len(data)
 
         while True:
-            chunk = data[offset : offset + CHUNK_SIZE]
+            chunk = data[offset : offset + WRITE_CHUNK_SIZE]
             if not chunk and not is_first:
                 break
 

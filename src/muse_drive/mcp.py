@@ -248,32 +248,20 @@ class Server:
             c.write_file(dest, c.read_file(source))
 
     def _backup(self, dest: str, src: str, sync: bool, dry: bool) -> dict:
-        from .cli import (
-            _configure_musedav_remote,
-            _ensure_webdav,
-            _find_rclone,
-            _run,
-        )
+        from .backup import run_backup
+        from .cli import _find_rclone
 
         rclone = _find_rclone()
         if not rclone:
             return {"ok": False, "error": "rclone is not installed"}
         if ":" not in dest:
             return {"ok": False, "error": "dest must look like gdrive:folder"}
-        try:
-            host, port = _ensure_webdav("127.0.0.1", None)
-            _configure_musedav_remote(rclone, host, port)
-        except Exception as e:
-            return {"ok": False, "error": f"backup source unavailable: {e}"}
-        src_rel = (src or "").strip().strip("/")
-        source = "musedav:" + (f"/{src_rel}" if src_rel else "")
-        cmd = [rclone, "sync" if sync else "copy", source, dest,
-               "--create-empty-src-dirs", "--log-level", "ERROR"]
-        if dry:
-            cmd.append("--dry-run")
-        rc = _run(cmd, capture_output=True, text=True).returncode
-        return {"ok": rc == 0, "dest": dest, "dry_run": dry,
-                "tail": [f"rclone exited with code {rc}"]}
+        c = self._get_client()
+        summary = run_backup(c, rclone, dest, src=src, sync=sync, dry_run=dry)
+        if "error" in summary and not summary.get("files"):
+            return {"ok": False, "error": summary["error"],
+                    "detail": summary.get("detail") or []}
+        return summary
 
 
 def run_stdio() -> int:

@@ -16,7 +16,6 @@ from __future__ import annotations
 import hmac
 import json
 import os
-import subprocess
 from pathlib import Path
 
 from . import krampus
@@ -253,25 +252,14 @@ class ApiApp:
     def _backup(self, dest: str, src: str, sync: bool, dry_run: bool) -> dict:
         if not dest or ":" not in dest:
             return {"ok": False, "error": "dest must look like gdrive:folder"}
-        from .cli import _find_rclone, _configure_musedav_remote
+        from .backup import run_backup
+        from .cli import _find_rclone
 
         rclone = _find_rclone()
         if not rclone:
             return {"ok": False, "error": "rclone is not installed"}
-        try:
-            _configure_musedav_remote(rclone, self.host, self.port)
-        except RuntimeError as e:
-            return {"ok": False, "error": str(e)}
-        src_rel = (src or "").strip().strip("/")
-        source = "musedav:" + (f"/{src_rel}" if src_rel else "")
-        cmd = [rclone, "sync" if sync else "copy", source, dest,
-               "--create-empty-src-dirs", "--transfers", "4",
-               "--stats-one-line", "--log-level", "INFO"]
-        if dry_run:
-            cmd.append("--dry-run")
-        rc = subprocess.run(cmd, capture_output=True, text=True)
-        return {"ok": rc.returncode == 0, "dest": dest, "src": src_rel or "workspace",
-                "dry_run": dry_run, "tail": (rc.stdout or rc.stderr or "").strip().splitlines()[-4:]}
+        return run_backup(self.client, rclone, dest,
+                          src=src, sync=sync, dry_run=dry_run)
 
 
 # --- tiny HTTP helpers -------------------------------------------------------

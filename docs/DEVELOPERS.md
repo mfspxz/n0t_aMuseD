@@ -36,7 +36,7 @@ X-Api-Token: <token>
 | POST `/api/v1/fs/move` | `{"source": "...", "destination": "..."}` | renames/moves |
 | POST `/api/v1/fs/copy` | `{"source", "destination", "recursive": true}` | copies tree |
 | DELETE `/api/v1/fs/delete` | `?path=&recursive=1&confirm=1` | needs `confirm=1` |
-| POST `/api/v1/backup` | `{"dest": "gdrive:folder", "src": "", "sync": false, "dry_run": true, "confirm": false, "confirm_sync": false}` | rclone stream; a real run needs `confirm: true`, `sync: true` also needs `confirm_sync: true` |
+| POST `/api/v1/backup` | `{"dest": "gdrive:folder", "src": "", "sync": false, "dry_run": true, "confirm": false, "confirm_sync": false}` | gateway reads piped into `rclone rcat`; a real run needs `confirm: true`, `sync: true` also needs `confirm_sync: true` |
 
 Examples:
 
