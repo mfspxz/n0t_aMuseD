@@ -114,6 +114,18 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(sorted(f for f, _ in files), ["a.txt", "keep.txt", "sub/b.bin"])
         self.assertIn("empty", dirs)
 
+    def test_walk_reports_progress_per_folder(self):
+        seen = []
+        walk_workspace(self.client, progress=lambda d, f, b: seen.append((d, f, b)))
+        # One report per folder the gateway answered: root, empty, sub.
+        self.assertEqual(seen, [(1, 2, 6), (2, 2, 6), (3, 3, 10)])
+
+    def test_run_backup_journals_walk_progress(self):
+        seen = []
+        summary = self._run(walk_progress=lambda d, f, b: seen.append((d, f, b)))
+        self.assertTrue(summary["ok"])
+        self.assertEqual(seen[-1][1], summary["files"])
+
     def test_uploads_only_missing_or_changed_files(self):
         summary = self._run()
         self.assertTrue(summary["ok"])

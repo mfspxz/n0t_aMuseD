@@ -831,6 +831,20 @@ def _bench_log_path() -> Path:
     return Path.home() / ".config" / "muse-drive" / "backup-bench.jsonl"
 
 
+def _journal_bench(payload: dict) -> None:
+    """Crash-safe progress journal: one JSON line per event, written as it
+    happens. A killed backup keeps its evidence; the final run record is only
+    the closing chapter."""
+    try:
+        path = _bench_log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **payload}
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except OSError:
+        pass  # journaling must never take the backup down
+
+
 def _record_bench(summary: dict, rclone: str) -> Path:
     """Append one JSON line per backup run. Benchmarks are only honest if every
     run is kept — including the ones that failed half way."""
@@ -924,18 +938,36 @@ def cmd_backup(args):
     src_rel = (args.src or "").strip().strip("/")
     verb = "sync" if args.sync else "copy"
     print(f"Streaming {src_rel or 'entire workspace'} -> {dest} "
-          f"({verb}{', dry run' if args.dry_run else ''})")
+          f"({verb}{', dry run' if args.dry_run else ''})", flush=True)
     last = [0]
+    walk_mark = [0.0]
+    upload_mark = [0.0]
+
+    def walk_progress(dirs_seen, files_seen, bytes_seen):
+        now = time.monotonic()
+        if dirs_seen != 1 and now - walk_mark[0] < 15:
+            return
+        walk_mark[0] = now
+        print(f"  walking: {dirs_seen} folders, {files_seen} files, "
+              f"{bytes_seen / 1048576:.0f} MiB seen", flush=True)
+        _journal_bench({"kind": "walk", "dirs": dirs_seen,
+                        "files": files_seen, "bytes": bytes_seen})
 
     def progress(rel, done, total):
         if done == total or done - last[0] >= 25:
             last[0] = done
-            print(f"  {done}/{total} {rel}")
+            print(f"  {done}/{total} {rel}", flush=True)
+        now = time.monotonic()
+        if done == total or now - upload_mark[0] >= 30:
+            upload_mark[0] = now
+            _journal_bench({"kind": "upload", "done": done, "total": total,
+                            "file": rel})
 
     try:
         summary = run_backup(
             client, rclone, dest, src=src_rel, sync=args.sync,
             dry_run=args.dry_run, transfers=args.transfers, progress=progress,
+            walk_progress=walk_progress,
         )
     except Exception as e:
         # A crashed run is still a datapoint: record it before giving up.

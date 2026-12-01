@@ -53,21 +53,29 @@ def probe_remote(rclone: str, dest: str, run=None) -> tuple[bool, list[str]]:
     return False, lines[-6:]
 
 
-def walk_workspace(client: MuseWorkspaceClient, src: str = "") -> tuple[list[tuple[str, int]], list[str]]:
+def walk_workspace(client: MuseWorkspaceClient, src: str = "",
+                   progress=None) -> tuple[list[tuple[str, int]], list[str]]:
     """Return (files, dirs) below src, paths relative to src.
 
     One list_dir round trip per folder, all serialized on the gateway socket;
     on a cold cache this is minutes for ~1k folders. Do not parallelize — the
     client funnels every request through one connection anyway.
+
+    ``progress(dirs_seen, files_seen, bytes_seen)`` fires after every folder so
+    the caller can journal the walk while it happens; a killed backup must
+    not take its own evidence down with it.
     """
     src = src.strip("/")
     files: list[tuple[str, int]] = []
     dirs: list[str] = []
+    seen = {"dirs": 0, "files": 0, "bytes": 0}
 
     def rec(rel: str, prefix: str):
         # rel is the path the gateway knows (carries src); prefix is the path
         # relative to src that goes into the summary and the destination.
-        for e in client.list_dir(rel):
+        entries = client.list_dir(rel)
+        seen["dirs"] += 1
+        for e in entries:
             name = e.get("name") or ""
             if not name:
                 continue
@@ -75,9 +83,19 @@ def walk_workspace(client: MuseWorkspaceClient, src: str = "") -> tuple[list[tup
             kind = e.get("kind") or e.get("type") or ""
             if kind in ("dir", "directory"):
                 dirs.append(child_rel)
-                rec(f"{rel}/{name}" if rel else name, child_rel)
             else:
-                files.append((child_rel, int(e.get("size") or 0)))
+                size = int(e.get("size") or 0)
+                files.append((child_rel, size))
+                seen["files"] += 1
+                seen["bytes"] += size
+        if progress:
+            progress(seen["dirs"], seen["files"], seen["bytes"])
+        for e in entries:
+            name = e.get("name") or ""
+            kind = e.get("kind") or e.get("type") or ""
+            if name and kind in ("dir", "directory"):
+                child_rel = f"{prefix}/{name}" if prefix else name
+                rec(f"{rel}/{name}" if rel else name, child_rel)
 
     rec(src, "")
     return files, dirs
@@ -143,7 +161,8 @@ def _upload_file(client: MuseWorkspaceClient, popen, rclone: str,
 
 def run_backup(client: MuseWorkspaceClient, rclone: str, dest: str, *,
                src: str = "", sync: bool = False, dry_run: bool = False,
-               transfers: int = 4, progress=None, popen=None, run=None) -> dict:
+               transfers: int = 4, progress=None, walk_progress=None,
+               popen=None, run=None) -> dict:
     """Copy (or sync) the workspace into an rclone destination."""
     if not dest or ":" not in dest:
         return {"ok": False, "error": "dest must look like gdrive:folder"}
@@ -159,7 +178,7 @@ def run_backup(client: MuseWorkspaceClient, rclone: str, dest: str, *,
     t_probe = time.perf_counter()
 
     src_rel = (src or "").strip().strip("/")
-    files, dirs = walk_workspace(client, src_rel)
+    files, dirs = walk_workspace(client, src_rel, progress=walk_progress)
     t_walk = time.perf_counter()
     present = _list_destination(rclone, dest, run)
     t_dest = time.perf_counter()
