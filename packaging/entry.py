@@ -1,0 +1,5 @@
+"""Entry point for standalone (PyInstaller) builds."""
+from muse_drive.cli import main
+
+if __name__ == "__main__":
+    main()

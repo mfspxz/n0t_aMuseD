@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "n0t-aMuseD"
+version = "0.2.0"
+description = "n0t_aMuseD: mount your Muse AI workspace as a real drive or folder on Windows, Linux, and macOS"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Unlicense" }
+authors = [
+    { name = "mfspxz" },
+    { name = "Qoder (Dee)" },
+]
+dependencies = [
+    "wsgidav>=4.3.0",
+    "cheroot>=10.0.0",
+    "curl_cffi>=0.7.0",
+    "noiseprotocol>=0.3",
+    "protobuf>=4.21.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/tayaee/muse-drive"
+Repository = "https://github.com/tayaee/muse-drive.git"
+
+[project.optional-dependencies]
+build = ["pyinstaller>=6.10"]
+
+[project.scripts]
+n0t_aMuseD = "muse_drive.cli:main"
+muse-drive = "muse_drive.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/muse_drive"]

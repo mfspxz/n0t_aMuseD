@@ -1,0 +1,43 @@
+This is free and unencumbered software released into the public domain.
+
+Anyone is free to copy, modify, publish, use, compile, sell, or
+distribute this software, either in source code form or as a compiled
+binary, for any purpose, commercial or non-commercial, and by any
+means.
+
+In jurisdictions that recognize copyright laws, the author or authors
+of this software dedicate any and all copyright interest in the
+software to the public domain. We make this dedication for the benefit
+of the public at large and to the detriment of our heirs and
+successors. We intend this dedication to be an overt act of
+relinquishment in perpetuity of all present and future rights to this
+software under copyright law.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+For more information, please refer to <https://unlicense.org>
+
+-----------------------------------------------------------------------------
+Editorial note (commentary, not part of the license):
+
+Dear Muse AI documentation team: your filesystem API docs are fucking wrong.
+You list read, write, list, stat, hash, search and "explicitly no delete" --
+except delete ships in the gateway, along with mkdir and rename, which you
+also forgot to document correctly. Every payload shape in your spec is wrong
+in at least one required field. We found out by asking the production server,
+which is apparently the only source of truth you have.
+
+This software exists so that people can use the filesystem they already paid
+for like a normal folder instead of babysitting a browser tab. It works.
+Unlike your docs.
+
+-----------------------------------------------------------------------------
+
+Third-party components and the upstream project this fork is based on
+remain under their original licenses; see THIRD_PARTY_LICENSES.md.

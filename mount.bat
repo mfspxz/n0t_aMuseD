@@ -1,0 +1,98 @@
+@echo off
+chcp 65001 >nul
+setlocal enabledelayedexpansion
+
+set "SCRIPT_DIR=%~dp0"
+if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
+
+if exist "%SCRIPT_DIR%\.venv\Scripts\muse-drive.exe" (
+    set "MUSE_CMD="%SCRIPT_DIR%\.venv\Scripts\muse-drive.exe""
+) else (
+    where muse-drive >nul 2>&1
+    if !ERRORLEVEL! equ 0 (
+        set "MUSE_CMD=muse-drive"
+    ) else (
+        set "MUSE_CMD=uv run --directory "%SCRIPT_DIR%" muse-drive"
+    )
+)
+
+set "DRIVE=M:"
+set "LABEL=Muse Drive"
+set "EXTRA_ARGS="
+
+:parse_loop
+if "%~1"=="" goto run_cmd
+
+if /i "%~1"=="--drive" (
+    set "DRIVE=%~2"
+    shift
+    shift
+    goto parse_loop
+)
+if /i "%~1"=="-d" (
+    set "DRIVE=%~2"
+    shift
+    shift
+    goto parse_loop
+)
+if /i "%~1"=="--label" (
+    set "LABEL=%~2"
+    shift
+    shift
+    goto parse_loop
+)
+if /i "%~1"=="-l" (
+    set "LABEL=%~2"
+    shift
+    shift
+    goto parse_loop
+)
+if /i "%~1"=="--help" (
+    %MUSE_CMD% mount --help
+    exit /b 0
+)
+if /i "%~1"=="-h" (
+    %MUSE_CMD% mount --help
+    exit /b 0
+)
+if /i "%~1"=="/?" (
+    %MUSE_CMD% mount --help
+    exit /b 0
+)
+
+set "CUR_ARG=%~1"
+set "FIRST_CHAR=%CUR_ARG:~0,1%"
+set "SECOND_CHAR=%CUR_ARG:~1,1%"
+
+if "%SECOND_CHAR%"==":" (
+    set "DRIVE=%CUR_ARG%"
+    shift
+    goto parse_loop
+)
+
+if "%FIRST_CHAR%"=="-" (
+    set "EXTRA_ARGS=%EXTRA_ARGS% %1"
+    shift
+    goto parse_loop
+)
+
+set "DRIVE=%CUR_ARG%"
+shift
+goto parse_loop
+
+:run_cmd
+:: Normalize DRIVE (e.g. M -> M:)
+if "%DRIVE:~-1%" neq ":" set "DRIVE=%DRIVE%:"
+
+:: If already mounted, unmount first (status exits 0 only when running)
+%MUSE_CMD% status >nul 2>&1
+if %ERRORLEVEL% equ 0 (
+    echo An existing mount was detected. Stopping it first...
+    echo + %MUSE_CMD% umount
+    %MUSE_CMD% umount >nul 2>&1
+    timeout /t 1 /nobreak >nul 2>&1
+)
+
+echo + %MUSE_CMD% mount %DRIVE% --label "%LABEL%" %EXTRA_ARGS%
+%MUSE_CMD% mount %DRIVE% --label "%LABEL%" %EXTRA_ARGS%
+exit /b %ERRORLEVEL%
